@@ -468,6 +468,16 @@ export class AudioEngine {
         this._osc('sine', 50, t, 1.0, out, { to: 30, peak: 0.9 });
         this._noise(t, 0.9, out, { type: 'bandpass', f: 200, to: 6000, q: 1, peak: 0.4, sweep: 0.6 });
         break;
+      case 'sting': {
+        // realm crossing: a bright chord stab over a sub drop, the chord set by the realm (opts.root)
+        const o2 = this._out({ ...opts, verb: 0.7 });
+        const root = opts.root || 220;
+        this._osc('sine', 62, t, 0.9, o2, { to: 31, peak: 0.75 });
+        [0, 7, 12, 16, 19].forEach((st, i) => this._osc('sawtooth', root * Math.pow(2, st / 12), t + i * 0.012, 1.1, o2, { peak: 0.06, filter: 'lowpass', ff: 3200 }));
+        [12, 19, 24].forEach((st, i) => this._osc('sine', root * Math.pow(2, st / 12), t + 0.08 + i * 0.09, 0.9, o2, { peak: 0.07 }));
+        this._noise(t, 0.5, o2, { type: 'highpass', f: 5000, peak: 0.1 });
+        break;
+      }
       case 'morph':
         for (let i = 0; i < 6; i++) this._noise(t + i * 0.07, 0.04, out, { type: 'bandpass', f: 2500 + r() * 1500, q: 8, peak: 0.25 });
         this._osc('sawtooth', 240, t + 0.1, 0.55, out, { to: 820, peak: 0.07, filter: 'lowpass', ff: 1800 });

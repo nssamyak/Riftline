@@ -91,6 +91,7 @@ export class Input {
 
   update(dt) {
     const gp = this.pollGamepad();
+    this.gp = gp; // (the haptics read the live pad for its vibration actuator)
     const b = (i) => (gp && gp.buttons[i] ? gp.buttons[i].value : 0);
     const pressed = (i) => (gp && gp.buttons[i] ? gp.buttons[i].pressed : false);
 

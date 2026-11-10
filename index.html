@@ -38,6 +38,13 @@
         </nav>
         <div class="records" id="records"></div>
       </div>
+      <!-- the Kestrel showcase: the title camera circles the car while it cycles through its realm modes -->
+      <div class="showcase" id="showcase">
+        <div class="sc-k">KESTREL MK-IX</div>
+        <div class="sc-mode" id="scMode">TRAIL</div>
+        <div class="sc-desc" id="scDesc">Verdant Hollow</div>
+        <div class="sc-dots" id="scDots"></div>
+      </div>
       <div class="foot">Arrows / gamepad to navigate · Enter to select · Headphones recommended</div>
     </section>
 
@@ -177,9 +184,11 @@
         <div class="rift-dist" id="hudRiftDist"></div>
       </div>
       <div class="hud-tr">
-        <div class="score" id="hudScore">0</div>
+        <div class="score-wrap"><div class="gain" id="hudGain"></div><div class="score" id="hudScore">0</div></div>
         <div class="mult" id="hudMult">x1</div>
+        <i class="mult-bar" id="hudMultBar"><b></b></i>
         <div class="best" id="hudBest"></div>
+        <div class="ghost-delta" id="hudGhost"></div>
       </div>
       <div class="hud-br">
         <div class="drift" id="hudDrift"><i></i><i></i><i></i></div>
@@ -210,7 +219,10 @@
       <div class="radio-wave"><i></i><i></i><i></i><i></i><i></i></div>
     </div>
 
+    <div id="warp"><i class="w-streaks"></i><i class="w-ring"></i><i class="w-ring two"></i></div>
     <div id="banner">
+      <div class="b-num" id="bannerNum"></div>
+      <div class="b-line"></div>
       <div class="b-kicker" id="bannerKicker">REALM II</div>
       <div class="b-title" id="bannerTitle">Monsoon Ghats</div>
       <div class="b-sub" id="bannerSub"></div>

@@ -72,8 +72,7 @@ export class HUD {
   update(st) {
     const N = this.segs.length;
     this.set('hudSpeed', 'text', String(Math.round(Math.abs(st.speed) * 3.6)));
-    this.set('hudScore', 'text', Math.floor(st.score).toLocaleString('en-US'));
-    this.set('hudMult', 'text', 'x' + st.mult.toFixed(st.mult % 1 ? 1 : 0));
+    this.animateScore(st);
     this.set('hudBest', 'text', st.best ? 'BEST ' + Math.floor(st.best).toLocaleString('en-US') : '');
     const boost = Math.max(0, Math.min(100, st.energy));
     this.set('hudBoost', 'height', boost.toFixed(1) + '%');
@@ -124,6 +123,73 @@ export class HUD {
     this.set('hudRiftDist', 'class', 'rift-dist' + (st.gap < 130 ? ' warn' : st.gap < 260 ? ' on' : ''));
   }
 
+  /**
+   * Score that counts up instead of jumping, a floating "+N" for every burst of points, and a multiplier
+   * that punches up (or drops, shaking) when it changes, coloured by tier, with a bar for how long it holds.
+   */
+  animateScore(st) {
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - (this.lastT || now)) / 1000); this.lastT = now;
+    const target = Math.floor(st.score);
+    if (this.shown == null || target < this.shown - 1) { this.shown = target; this.lastTarget = target; }
+    const jump = target - (this.lastTarget ?? target);
+    this.lastTarget = target;
+    const gain = this.el.hudGain || (this.el.hudGain = document.getElementById('hudGain'));
+    if (jump > 40) {
+      this.gainAmt = (this.gainT > 0 ? this.gainAmt : 0) + jump;
+      this.gainT = 1.1;
+      gain.textContent = '+' + this.gainAmt.toLocaleString('en-US');
+      gain.classList.remove('on'); void gain.offsetWidth; gain.classList.add('on');
+    }
+    this.gainT = (this.gainT || 0) - dt;
+    if (this.gainT <= 0 && gain.classList.contains('on')) gain.classList.remove('on');
+    const diff = target - this.shown;
+    this.shown = diff > 0 ? Math.min(target, this.shown + Math.max(1, Math.ceil(diff * Math.min(1, dt * 7)))) : target;
+    this.set('hudScore', 'text', this.shown.toLocaleString('en-US'));
+    this.set('hudScore', 'class', 'score' + (diff > 25 ? ' tick' : ''));
+
+    const m = st.mult, el = this.el.hudMult;
+    this.set('hudMult', 'text', 'x' + m.toFixed(m % 1 ? 1 : 0));
+    if (this.lastMult != null && Math.abs(m - this.lastMult) > 0.01) {
+      el.classList.remove('up', 'down'); void el.offsetWidth; el.classList.add(m > this.lastMult ? 'up' : 'down');
+    }
+    this.lastMult = m;
+    const tier = m >= 6 ? 4 : m >= 4 ? 3 : m >= 2 ? 2 : m > 1 ? 1 : 0;
+    if (tier !== this.multTier) { for (let i = 1; i <= 4; i++) el.classList.toggle('t' + i, i === tier); this.multTier = tier; }
+    const bar = this.el.hudMultBar || (this.el.hudMultBar = document.getElementById('hudMultBar'));
+    const w = m > 1 ? Math.max(0, Math.min(1, (st.multTimer ?? 0) / 6)) : 0;
+    const ws = (w * 100).toFixed(0) + '%';
+    if (bar.firstChild.style.width !== ws) bar.firstChild.style.width = ws;
+    bar.classList.toggle('on', m > 1);
+  }
+
+  /** Lead over the best-run ghost, in metres (null hides it). */
+  ghost(lead) {
+    const el = this.el.hudGhost || (this.el.hudGhost = document.getElementById('hudGhost'));
+    const txt = lead == null ? '' : `GHOST ${lead >= 0 ? '+' : '−'}${Math.abs(Math.round(lead))} M`;
+    if (el.textContent !== txt) el.textContent = txt;
+    const c = 'ghost-delta' + (lead == null ? '' : lead >= 0 ? ' ahead' : ' behind');
+    if (el.className !== c) el.className = c;
+  }
+
+  /** Realm crossing: the warp burst over the whole screen. */
+  warp() {
+    const w = this.el.warp || (this.el.warp = document.getElementById('warp'));
+    w.classList.remove('on'); void w.offsetWidth; w.classList.add('on');
+    clearTimeout(this.warpT);
+    this.warpT = setTimeout(() => w.classList.remove('on'), 1400);
+  }
+
+  /** The title showcase label: which of the Kestrel's eight forms is on show. */
+  showcase(i, r, n) {
+    const dots = this.el.scDots || (this.el.scDots = document.getElementById('scDots'));
+    if (dots.children.length !== n) { dots.innerHTML = ''; for (let k = 0; k < n; k++) dots.appendChild(document.createElement('i')); }
+    const mode = document.getElementById('scMode'), desc = document.getElementById('scDesc');
+    mode.textContent = r.mode.name; desc.textContent = `REALM ${r.numeral} · ${r.name}`;
+    mode.classList.remove('in'); void mode.offsetWidth; mode.classList.add('in');
+    for (let k = 0; k < n; k++) dots.children[k].className = k === i ? 'on' : '';
+  }
+
   setPowerups(list) {
     const html = list.map((p) => `<div class="pw" style="--c:${POWERUPS[p.type].css};--p:${p.frac.toFixed(3)}"><span>${POWERUPS[p.type].name}</span><div class="ic"><img src="${this.iconUrls[p.type]}"></div></div>`).join('');
     this.set('hudPowers', 'html', html);
@@ -146,7 +212,7 @@ export class HUD {
   popup(text, sub = '', color = '#fff') {
     const d = document.createElement('div');
     d.className = 'pop';
-    d.style.color = color;
+    d.style.color = (this.colorMap && this.colorMap[color.toLowerCase()]) || color;
     d.innerHTML = text + (sub ? `<small>${sub}</small>` : '');
     this.el.popups.appendChild(d);
     while (this.el.popups.children.length > 4) this.el.popups.firstChild.remove();
@@ -186,7 +252,9 @@ export class HUD {
   }
   radioHide() { clearInterval(this.radioTimer); this.el.radio.className = ''; }
 
-  banner(kicker, title, sub, mode, dur = 4.2) {
+  banner(kicker, title, sub, mode, dur = 4.2, numeral = '') {
+    const num = this.el.bannerNum || (this.el.bannerNum = document.getElementById('bannerNum'));
+    num.textContent = numeral;
     this.el.bannerKicker.textContent = kicker;
     this.el.bannerTitle.textContent = title;
     this.el.bannerSub.textContent = sub || '';
@@ -263,6 +331,8 @@ export class Menus {
   render() {
     const items = this.items();
     items.forEach((b, i) => b.classList.toggle('focus', i === this.focus));
+    // long menus (Settings) scroll: keep the focused row in view for keyboard and gamepad
+    items[this.focus]?.scrollIntoView?.({ block: 'nearest' });
   }
   activate(b, ev) {
     this.audio.play('uiSelect', { ui: true });

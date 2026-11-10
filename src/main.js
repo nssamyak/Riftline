@@ -29,6 +29,8 @@ import { Story, INTRO, REALM_LINES, VEY_LINES, CYCLE_END, LINES, LOGS, RECORDERS
 import { VoiceClips } from './audio/voice.js';
 import { HUD, Menus, roman } from './ui/hud.js';
 import { TouchControls } from './ui/touch.js';
+import { Haptics } from './core/haptics.js';
+import { Ghost } from './fx/ghost.js';
 
 const SAVE_KEY = 'riftline.save.v1';
 const QUALITY = {
@@ -50,7 +52,9 @@ class Game {
   constructor() {
     this.canvas = document.getElementById('game');
     this.save = this.loadSave();
-    this.settings = Object.assign({ master: 0.85, music: 0.55, sfx: 0.9, voice: true, quality: 'medium', mirror: true, shake: true, fov: 72, adaptive: true, driftAssist: true, damage: true }, this.save.settings || {});
+    this.settings = Object.assign({ master: 0.85, music: 0.55, sfx: 0.9, voice: true, quality: 'medium', mirror: true, shake: true, fov: 72, adaptive: true, driftAssist: true, damage: true,
+      vibration: true, slowmo: true, ghost: true, colorblind: 'off', subs: 'medium', contrast: false,
+      reduceMotion: !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) }, this.save.settings || {});
     this.resScale = 1;
     this.frameEma = 1 / 60;
     this.adaptT = 0;
@@ -70,6 +74,7 @@ class Game {
     this.scene.add(this.camera);
 
     this.input = new Input();
+    this.haptics = new Haptics(this.input);
     this.audio = new AudioEngine();
     this.hud = new HUD();
     this.story = new Story(this.hud, this.audio);
@@ -78,12 +83,16 @@ class Game {
     setTimeout(() => this.story.clips.load(), 1500); // unpack the recorded voices once the title is up
 
     this.atmo = new Atmosphere(this.scene, r);
+    // Reduced Motion: lightning and portal flashes of the sky are kept, but much gentler
+    const skyFlash = this.atmo.flash.bind(this.atmo);
+    this.atmo.flash = (v = 1) => skyFlash(this.settings.reduceMotion ? v * 0.3 : v);
     this.fx = new FX(this.scene);
     this.weather = new Weather(this.scene);
     this.post = new Post(r, this.scene, this.camera);
     this.crack = new CrackLayer();
     this.post.u.tCrack.value = this.crack.tex;
     this.carModel = new CarModel(this.scene, r);
+    this.ghost = new Ghost(this.scene, this.carModel.exterior, [this.carModel.underglow]);
     this.car = new Car(null);
     this.world = new World(this);
     this.entities = new EntityManager(this);
@@ -101,6 +110,10 @@ class Game {
     this.trauma = 0;
     this.lookBack = 0;
     this.fovCur = this.settings.fov;
+    // short punches on top of the usual camera / lens response (slow-mo moments, realm crossings)
+    this.fovKick = 0; this.aberrKick = 0; this.radialKick = 0; this.aberrBase = 0; this.radialBase = 0;
+    this.slow = null; this.slowCool = 0;
+    this.showcase = { i: -1, t: 0 };
     this.headOff = new THREE.Vector3();
     this.acc = 0;
     this.frameN = 0;
@@ -216,19 +229,31 @@ class Game {
     menu.innerHTML = '';
     const S = this.settings;
     const opts = [
+      { header: 'Audio' },
       { label: 'Master Volume', key: 'master', type: 'slider' },
       { label: 'Music', key: 'music', type: 'slider' },
       { label: 'Effects', key: 'sfx', type: 'slider' },
       { label: 'Radio Voice', key: 'voice', type: 'bool' },
+      { header: 'Graphics' },
       { label: 'Graphics', key: 'quality', type: 'enum', values: ['low', 'medium', 'high'] },
       { label: 'Dynamic Resolution', key: 'adaptive', type: 'bool' },
+      { header: 'Gameplay' },
       { label: 'Drift Assist', key: 'driftAssist', type: 'bool' },
       { label: 'Hull Damage', key: 'damage', type: 'bool' },
       { label: 'Rear-view Mirror', key: 'mirror', type: 'bool' },
       { label: 'Camera Shake', key: 'shake', type: 'bool' },
       { label: 'Field of View', key: 'fov', type: 'range', min: 60, max: 95, step: 5 },
+      { label: 'Controller Vibration', key: 'vibration', type: 'bool' },
+      { label: 'Slow-Mo Moments', key: 'slowmo', type: 'bool' },
+      { label: 'Ghost of Best Run', key: 'ghost', type: 'bool' },
+      { header: 'Accessibility' },
+      { label: 'Reduced Motion', key: 'reduceMotion', type: 'bool' },
+      { label: 'Colorblind HUD', key: 'colorblind', type: 'enum', values: ['off', 'red-green', 'blue-yellow'] },
+      { label: 'Subtitle Size', key: 'subs', type: 'enum', values: ['small', 'medium', 'large', 'x-large'] },
+      { label: 'High-Contrast HUD', key: 'contrast', type: 'bool' },
     ];
     for (const o of opts) {
+      if (o.header) { const h = document.createElement('div'); h.className = 'opt-h'; h.textContent = o.header; menu.appendChild(h); continue; }
       const el = document.createElement('div');
       el.className = 'opt';
       const render = () => {
@@ -258,6 +283,18 @@ class Game {
     this.audio.setVolumes({ master: S.master, music: S.music, sfx: S.sfx });
     this.story.voice = S.voice;
     this.car.mods.driftAssist = S.driftAssist !== false;
+    this.haptics.enabled = S.vibration !== false;
+    if (!this.haptics.enabled) this.haptics.stop();
+    const cl = document.body.classList;
+    cl.toggle('reduce-motion', !!S.reduceMotion);
+    cl.toggle('hc', !!S.contrast);
+    cl.toggle('cb-rg', S.colorblind === 'red-green');
+    cl.toggle('cb-by', S.colorblind === 'blue-yellow');
+    for (const k of ['small', 'medium', 'large', 'x-large']) cl.toggle('subs-' + k, S.subs === k);
+    // popups pass their colour in: heal-green and damage-red are swapped for colours the setting can tell apart
+    this.hud.colorMap = S.colorblind === 'red-green' ? { '#7affa8': '#7cc8ff', '#ff6a7a': '#ff9a3c', '#9ad8ff': '#b8e4ff' }
+      : S.colorblind === 'blue-yellow' ? { '#ffcf6a': '#ff8ac8', '#9ad8ff': '#7affe0', '#ffd88a': '#ffb0d8' } : null;
+    if (S.ghost === false) this.ghost.hide();
     // Hull Damage off: the car is made whole on the spot (and from then on the hull cannot go down)
     if (S.damage === false && this._hull < 100) { this._hull = 100; if (this.crack) this.crack.clear(); if (this.run) this.run.repairing = false; }
     const q = QUALITY[S.quality];
@@ -347,6 +384,11 @@ class Game {
     this.lookBack = 0;
     this.story.cycle = 1;
     this.lineToken = (this.lineToken || 0) + 1;
+    this.slow = null; this.fovKick = 0; this.aberrKick = 0; this.radialKick = 0;
+    // the ghost records story runs; playback starts at run time zero
+    if (mode === 'story') this.ghost.start(); else this.ghost.stopRecording();
+    this.ghost.hide();
+    this.hud.ghost(null);
   }
 
   applyRealm(ri, instant = false) {
@@ -395,6 +437,8 @@ class Game {
     document.getElementById('records').innerHTML = rec.join('<br>');
     this.attractTimer = 0;
     if (this.audio.music) this.audio.music.setStyle('title');
+    this.showcase.t = 0; this.showcase.cam = false;
+    this.ghost.hide(); this.haptics.stop();
   }
 
   onMenu(a, el) {
@@ -484,7 +528,8 @@ class Game {
       this.hud.fade(0, 0.9);
       this.audio.music?.setStyle(this.realm.id);
       const r = this.realm;
-      this.hud.banner(mode === 'story' ? `REALM ${r.numeral} · CYCLE ${roman(this.cycle)}` : `FREE DRIVE · REALM ${r.numeral}`, r.name, r.subtitle, r.mode.name + ' MODE · ' + r.mode.desc, 4.5);
+      this.hud.banner(mode === 'story' ? `REALM ${r.numeral} · CYCLE ${roman(this.cycle)}` : `FREE DRIVE · REALM ${r.numeral}`, r.name, r.subtitle, r.mode.name + ' MODE · ' + r.mode.desc, 4.5, r.numeral);
+      if (mode === 'story' && this.ghost.hasBest && this.settings.ghost !== false) setTimeout(() => this.hud.hint('Your <b>GHOST</b> is driving your best run · beat it', 4), 7000);
       if (mode === 'story') {
         this.story.say(LINES.handover);
         const token = ++this.lineToken;
@@ -504,6 +549,7 @@ class Game {
     document.getElementById('pauseInfo').textContent = `${this.realm.name} · ${(this.run.dist / 1000).toFixed(2)} km · ${Math.floor(this.run.score).toLocaleString('en-US')} pts`;
     this.audio.duck(0.35, 1000);
     this.story.pauseVoice();
+    this.haptics.stop();
   }
   resume() {
     this.menus.hideAll();
@@ -529,6 +575,9 @@ class Game {
     else { this.fx.explosion(this.car.pos, 1.6); this.audio.play('explosion', { vol: 1.3 }); this.trauma = 1; }
     this.story.reset();
     this.story.say(reason === 'consumed' ? LINES.consumed : LINES.destroyed);
+    this.haptics.pulse(1, 1, 900, 5);
+    this.slow = null;
+    this.newGhost = this.mode === 'story' && !this.run.unbound && this.ghost.finish(this.run, false);
     // records
     const s = this.save, r = this.run;
     this.newBest = r.score > (s.best || 0);
@@ -548,6 +597,9 @@ class Game {
       : '"We are held together by optimism and two bolts." Grab hull patches and use the shield.';
     document.getElementById('overStats').innerHTML = this.statsHtml();
     document.getElementById('newBest').classList.toggle('on', !!this.newBest);
+    document.getElementById('newBest').textContent = this.newBest ? (this.newGhost ? 'NEW BEST · NEW GHOST SAVED' : 'NEW BEST') : '';
+    if (this.newGhost && !this.newBest) { document.getElementById('newBest').classList.add('on'); document.getElementById('newBest').textContent = 'NEW GHOST SAVED'; }
+    this.haptics.stop();
     this.menus.stack.length = 0;
     this.menus.show('gameover', false);
   }
@@ -576,6 +628,9 @@ class Game {
     this.hud.showHud(false);
     this.story.queue.length = 0; this.story.current = null; this.story.timer = 0;
     this.save.completed = true;
+    if (!run.unbound) this.ghost.finish(run, true);
+    this.ghost.hide(); this.hud.ghost(null);
+    this.haptics.stop();
     this.save.best = Math.max(this.save.best || 0, run.score);
     this.writeSave();
     this.audio.play('portal', { vol: 1 });
@@ -609,15 +664,40 @@ class Game {
   }
 
   // ---------------------------------------------------------------- gameplay events
-  shake(v) { if (this.settings.shake) this.trauma = Math.min(1, this.trauma + v); }
+  get shakeOn() { return this.settings.shake && !this.settings.reduceMotion; }
+  shake(v) { if (this.shakeOn) this.trauma = Math.min(1, this.trauma + v); }
+
+  /**
+   * A slow-motion moment: time drops to `scale` for a beat, then eases back. A flash and a lens punch mark it.
+   * There is a cooldown, so a string of near misses gives one slow-down, not a slide show.
+   */
+  slowmo(scale, dur, { force = false } = {}) {
+    if (this.state !== 'playing' || this.mode === 'attract' || this.settings.slowmo === false) return;
+    if (!force && this.time < this.slowCool) return;
+    this.slow = { t: 0, dur, scale };
+    this.slowCool = this.time + dur + 2.5;
+    this.fovKick = Math.max(this.fovKick, 7);
+    if (!this.settings.reduceMotion) {
+      this.aberrKick = Math.max(this.aberrKick, 0.9);
+      this.post.u.uFlash.value = Math.max(this.post.u.uFlash.value, 0.16); this.post.u.uFlashCol.value.set(1, 1, 1);
+    }
+    this.audio.play('whoosh', { vol: 0.55 });
+  }
+  /** Time scale for this frame: held at the slow value for the first 40%, then eased back to full speed. */
+  slowScale(dt) {
+    const s = this.slow;
+    if (!s) return 1;
+    s.t += dt;
+    const x = s.t / s.dur;
+    if (x >= 1) { this.slow = null; return 1; }
+    return lerp(s.scale, 1, smoothstep(0.4, 1, x));
+  }
 
   addScore(pts) { this.run.score += pts * this.run.mult; }
   bumpMult(by) {
     const r = this.run;
     r.mult = Math.min(8, r.mult + by);
     r.multTimer = 6;
-    const el = this.hud.el.hudMult;
-    el.classList.add('bump'); setTimeout(() => el.classList.remove('bump'), 150);
   }
 
   onShard(sh) {
@@ -631,6 +711,7 @@ class Game {
     if (r.combo > 0 && r.combo % 8 === 0) { this.bumpMult(0.5); this.hud.popup(`SHARD CHAIN x${r.combo}`, '', '#7ff4ff'); }
     this.fx.shardPickup(sh.p);
     this.audio.play('shard', { combo: r.combo, vol: 0.9 });
+    this.haptics.pulse(0, 0.14, 30, 0);
     if (!r.firstShard && this.mode === 'story') { r.firstShard = true; this.story.bark('firstShard', 999); }
   }
 
@@ -646,6 +727,7 @@ class Game {
     }
     const t = e.type, def = POWERUPS[t];
     this.audio.play('powerup');
+    this.haptics.pulse(0.1, 0.45, 110, 1);
     this.fx.pickupRing(e.obj.position, def.color);
     this.hud.popup(def.name, def.desc, def.css);
     this.addScore(200);
@@ -658,6 +740,7 @@ class Game {
       case 'shockwave': {
         const n = this.entities.shockwave(190);
         this.audio.play('shock'); this.shake(0.5); this.atmo.flash(0.6);
+        this.haptics.pulse(1, 0.8, 420, 3);
         this.fx.pickupRing(this.car.pos, 0xffe14a);
         if (n) this.addScore(n * 100);
         break;
@@ -671,6 +754,7 @@ class Game {
     this.energyRef.value = Math.min(100, this.energyRef.value + 15);
     this.addScore(150); this.bumpMult(0.25);
     this.audio.play('ring');
+    this.haptics.pulse(0.25, 0.7, 180, 2);
     this.fx.pickupRing(ring.obj.position, this.realm.accentHex);
     this.hud.popup('BOOST RING', '+150', this.realm.accent);
   }
@@ -685,7 +769,7 @@ class Game {
     if (molten) for (let k = 0; k < 5; k++) this.fx.glow.spawn(p.x + (Math.random() - 0.5) * 2, p.y, p.z + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 6, 5 + Math.random() * 6, (Math.random() - 0.5) * 6, 0.9, 0.9, 0.2, 3.4, 1.1, 0.15, 1, 0.3, 1);
     const dist = p.distanceTo(this.car.pos);
     this.audio.play('thud', { vol: clamp(1.1 - dist / 55, 0.15, 1), pan: clamp((d - this.car.d) / 10, -1, 1) });
-    if (dist < 30) this.shake(clamp(0.3 - dist / 110, 0.04, 0.3));
+    if (dist < 30) { this.shake(clamp(0.3 - dist / 110, 0.04, 0.3)); this.haptics.pulse(clamp(0.6 - dist / 50, 0.1, 0.6), 0.2, 110, 1); }
   }
 
   /** The Keystone is aboard: from here the hole in the sky does the driving. */
@@ -697,6 +781,8 @@ class Game {
     this.atmo.flash(1.4); this.post.u.uFlash.value = 1; this.post.u.uFlashCol.value.set(1, 0.9, 0.6);
     this.fx.pickupRing(e.obj.position, 0xffd88a);
     this.hud.popup('KEYSTONE ABOARD', '+5000', '#ffd88a');
+    this.haptics.pulse(0.8, 1, 900, 4);
+    this.slowmo(0.25, 1.1, { force: true });
     this.hud.goal('KEYSTONE ABOARD');
     this.hud.hint('The hole is pulling · there is no steering out of it', 4.5);
     this.story.say(LINES.keystone, true);
@@ -739,6 +825,7 @@ class Game {
     this.atmo.flash(0.8); this.post.u.uFlash.value = 0.6; this.post.u.uFlashCol.value.set(1, 0.85, 0.5);
     this.fx.pickupRing(e.obj.position, 0xffd88a);
     this.hud.popup('CRADLE ABOARD', '+2000', '#ffd88a');
+    this.haptics.pulse(0.6, 0.8, 500, 4);
     this.shake(0.25);
     this.story.say(LINES.cradle);
   }
@@ -750,10 +837,11 @@ class Game {
     this.energyRef.value = Math.min(100, this.energyRef.value + 12);
     this.audio.play('pad', { vol: 0.8 });
     this.shake(0.12);
+    this.haptics.pulse(0.35, 0.8, 200, 2);
     this.post.u.uFlash.value = Math.max(this.post.u.uFlash.value, 0.18); this.post.u.uFlashCol.value.set(0.4, 0.95, 1);
     const left = total - 1 - n;
     if (left <= 3 && this.mode === 'story') this.hud.popup(left ? `LAUNCH · ${left}` : 'LAUNCH', '', '#7ff4ff');
-    if (left === 0) { this.audio.play('boostStart'); this.atmo.flash(1); }
+    if (left === 0) { this.audio.play('boostStart'); this.atmo.flash(1); this.haptics.pulse(1, 1, 700, 4); }
   }
 
   /** The last act's beats: what is pointed out, and when, on the way through the Institute and orbit. */
@@ -784,6 +872,9 @@ class Game {
 
   onNearMiss(e) {
     this.run.nearMisses++;
+    // a zip on the fast motor, and the moment held in slow motion
+    this.haptics.pulse(0.05, 0.6, 80, 1);
+    this.slowmo(0.3, 0.55);
     this.addScore(150); this.bumpMult(0.5);
     this.hud.popup('NEAR MISS', `+${Math.round(150 * this.run.mult)}`, '#ffcf6a');
     this.audio.play('nearMiss', { pan: e.pan() });
@@ -847,17 +938,22 @@ class Game {
     const info = { ...hit, closing, damage: dmg };
     if (shield) {
       this.audio.play('shieldHit');
+      this.haptics.pulse(0.2, 0.55, 130, 2);
       this.fx.burst(car.pos, 40, 0x58b4ff, 8, 0.5, 0.4);
       this.shake(0.15 + Math.min(0.3, closing / 120));
     } else if (soft && dmg < 1) {
       // clipped something flimsy: it may break, the hull does not care
       this.audio.play('wall', { vol: Math.min(1, 0.3 + closing * 0.03), pan: e.pan ? e.pan() : 0 });
       this.shake(Math.min(0.2, closing / 150));
+      this.haptics.pulse(0.1, 0.3, 60, 1);
     } else {
       this.hull -= dmg;
       run.mult = 1; run.combo = 0;
       run.invuln = 0.9;
       const force = clamp(closing / 55, 0, 1);
+      // a crash: the heavy motor scaled by how hard, held longer the harder it was
+      if (hit.burn) this.haptics.pulse(0.15, 0.9, 160, 3);
+      else this.haptics.pulse(0.35 + force * 0.65, 0.5 + force * 0.5, 160 + force * 260 + Math.min(200, dmg * 6), 3);
       this.post.u.uDamage.value = Math.min(1, 0.25 + dmg / 30);
       this.shake(Math.min(1, 0.12 + force * 0.5 + dmg / 45));
       if (dmg >= 12 && this.settings.damage !== false) this.crack.impact(Math.min(1.2, dmg / 25));
@@ -891,6 +987,7 @@ class Game {
     this.atmo.flash(0.5);
     this.fx.rift(car.pos);
     this.audio.play('phase');
+    this.haptics.pulse(0.2, 0.5, 220, 2);
     if (!silent && this.mode === 'story') { this.hull -= 8; this.story.bark('respawn', 20); if (this.hull <= 0) this.gameOver('destroyed'); }
   }
 
@@ -898,11 +995,12 @@ class Game {
     const car = this.car;
     for (const ev of car.events) {
       switch (ev.type) {
-        case 'hop': this.audio.play('hop'); break;
+        case 'hop': this.audio.play('hop'); this.haptics.pulse(0.05, 0.25, 45, 1); break;
         case 'land': {
           const k = clamp(ev.impact / 14, 0, 1);
           this.audio.play('land', { k });
           this.shake(k * 0.45);
+          if (k > 0.12) this.haptics.pulse(k * 0.85, k * 0.45, 80 + k * 170, 2);
           this.headBob = -k * 0.12;
           // a really hard landing bends things
           if (ev.impact > 17 && this.state === 'playing' && this.run.invuln <= 0 && this.powerups.shield <= 0) {
@@ -924,6 +1022,7 @@ class Game {
           const k = clamp(ev.intensity / 12, 0, 1);
           this.audio.play('wall', { vol: 0.4 + k * 0.6 });
           this.shake(k * 0.3);
+          this.haptics.pulse(k * 0.6, 0.3 + k * 0.6, 90 + k * 140, 2);
           // barrier damage grows with how hard you hit it: a glance costs nothing, a 100 km/h slam costs a lot
           if (this.state === 'playing' && this.run.invuln <= 0 && this.powerups.shield <= 0 && ev.intensity > 7) {
             const d = Math.pow(ev.intensity - 7, 1.25) * 0.5;
@@ -939,6 +1038,7 @@ class Game {
           const at = _v.set(ev.x, ev.y, ev.z).clone();
           this.audio.play('wall', { vol: 0.5 + k * 0.6 });
           this.shake(0.12 + k * 0.4);
+          this.haptics.pulse(0.2 + k * 0.6, 0.4 + k * 0.5, 100 + k * 160, 2);
           this.fx.sparks(at, car.pos.clone().sub(at).normalize(), Math.round(10 + k * 30), 0xffc070, 8 + k * 10);
           this.fx.chunks(at, 0x6a6058, Math.round(3 + k * 6), 6 + k * 8, 0.35);
           if (this.state === 'playing' && this.run.invuln <= 0 && this.powerups.shield <= 0 && ev.intensity > 6 && this.time > (this.run.tubeHitT || 0)) {
@@ -950,17 +1050,19 @@ class Game {
           }
           break;
         }
-        case 'pad': this.audio.play('pad'); this.hud.popup('BOOST', '', this.realm.accent); this.addScore(50); break;
-        case 'bounce': this.audio.play('bounce'); this.addScore(60); for (const e of this.entities.list) if (e.feature === ev.feature) e.boing?.(); break;
+        case 'pad': this.audio.play('pad'); this.haptics.pulse(0.3, 0.8, 220, 2); this.hud.popup('BOOST', '', this.realm.accent); this.addScore(50); break;
+        case 'bounce': this.audio.play('bounce'); this.haptics.pulse(0.5, 0.3, 160, 2); this.addScore(60); for (const e of this.entities.list) if (e.feature === ev.feature) e.boing?.(); break;
         case 'driftStart': this.audio.play('drift'); break;
         // rollover assist: the car is going over, and is carried all the way round onto its wheels
-        case 'rollStart': this.audio.play('whoosh', { vol: 0.7 }); this.shake(0.25); break;
+        case 'rollStart': this.audio.play('whoosh', { vol: 0.7 }); this.shake(0.25); this.haptics.pulse(0.3, 0.4, 300, 2); break;
         case 'rolled':
           if (ev.clean && this.state === 'playing') { this.addScore(250); this.hud.popup('ROLLED IT', `+${Math.round(250 * this.run.mult)}`, this.realm.accent); }
           break;
         case 'driftBoost': {
           const lvl = ev.level;
           this.audio.play('driftBoost', { level: lvl });
+          this.haptics.pulse(0.12 * lvl, 0.3 + 0.2 * lvl, 110 + 70 * lvl, 2);
+          if (lvl >= 3) this.slowmo(0.35, 0.5);
           const col = ['', '#4ab8ff', '#ff9a2a', '#c060ff'][lvl];
           this.hud.popup(['', 'DRIFT', 'SUPER DRIFT', 'ULTRA DRIFT'][lvl], `+${Math.round(lvl * 100 * this.run.mult)}`, col);
           this.addScore(lvl * 100); this.bumpMult(0.25 * lvl);
@@ -968,6 +1070,7 @@ class Game {
         }
         case 'fell':
           if (this.state === 'playing') {
+            this.haptics.pulse(0.7, 0.6, 400, 3);
             if (ev.ice && !ev.lava) { this.fx.splash(car.pos.clone(), 0xd0f0ff, 40); this.audio.play('splash'); this.hud.popup('THROUGH THE ICE', '', '#a8d8ff'); }
             if (ev.lava) {
               this.fx.explosion(car.pos, 1.2); this.audio.play('explosion', { vol: 0.9 });
@@ -998,6 +1101,12 @@ class Game {
     this.audio.play('portal');
     setTimeout(() => this.audio.play('morph'), 650);
     this.shake(0.35);
+    // the crossing itself: a chord stab, a warp burst over the screen, a long swell on the pad, a held beat
+    this.audio.play('sting', { root: 196 * Math.pow(2, (STORY_ORDER.indexOf(ri) % 5) / 12) });
+    if (!this.settings.reduceMotion) { this.hud.warp(); this.radialKick = 1.1; this.aberrKick = Math.max(this.aberrKick, 1.3); }
+    this.fovKick = Math.max(this.fovKick, 16);
+    this.haptics.pulse(0.6, 1, 750, 4);
+    this.slowmo(0.4, 0.7, { force: true });
     // through a portal, the hull is whole again
     if (this.hull < 100) { this.hull = 100; this.crack.clear(); this.run.repairing = false; this.hud.popup('HULL RESTORED', '', '#7affa8'); }
     const r = this.realm;
@@ -1005,10 +1114,10 @@ class Game {
     if (cycleChanged && this.mode === 'story') {
       const lines = CYCLE_END[Math.min(CYCLE_END.length - 1, this.cycle - 2)];
       if (lines) this.story.say(lines, true);
-      this.hud.banner(`UNBOUND · LAP ${roman(this.cycle)}`, r.name, 'The far side of the dark. The realms fight harder.', r.mode.name + ' MODE', 5);
+      this.hud.banner(`UNBOUND · LAP ${roman(this.cycle)}`, r.name, 'The far side of the dark. The realms fight harder.', r.mode.name + ' MODE', 5, r.numeral);
       this.unravelS = Math.min(this.unravelS, this.car.s - 300);
     } else {
-      this.hud.banner(`REALM ${r.numeral}${this.mode === 'story' && this.cycle > 1 ? ' · LAP ' + roman(this.cycle) : ''}`, r.name, r.subtitle, r.mode.name + ' MODE · ' + r.mode.desc, 4.5);
+      this.hud.banner(`REALM ${r.numeral}${this.mode === 'story' && this.cycle > 1 ? ' · LAP ' + roman(this.cycle) : ''}`, r.name, r.subtitle, r.mode.name + ' MODE · ' + r.mode.desc, 4.5, r.numeral);
     }
     // delayed lines are dropped if another realm (or a new run) has started in the meantime
     const token = ++this.lineToken;
@@ -1035,7 +1144,7 @@ class Game {
 
     if (this.input.pressed('music')) { const on = this.audio.toggleMusic(); this.hud.toast(on ? 'MUSIC ON' : 'MUSIC OFF'); }
     switch (this.state) {
-      case 'playing': case 'countdown': case 'dying': this.updatePlay(dt); break;
+      case 'playing': case 'countdown': case 'dying': this.updatePlay(this.state === 'playing' ? dt * this.slowScale(dt) : dt); break;
       case 'title': case 'intro': case 'loadingRun': this.updateAttract(dt); this.menus.update(dt); break;
       case 'paused': case 'over': this.menus.update(dt); this.updateWorldOnly(dt * (this.state === 'paused' ? 0 : 0.25)); break;
       case 'ending': this.menus.update(dt); if (this.film) { this.film.update(dt); this.audio.update(dt, { playing: false, rpm: 0, throttle: 0, speed: 0, slip: 0, grounded: true, boost: false, thrust: false, swim: false, scrape: 0, surface: 'road', space: false, unravel: 0, intensity: 0.2 }); } break;
@@ -1095,6 +1204,7 @@ class Game {
   }
 
   updateCameraAttract(dt) {
+    if (this.state === 'title') { this.updateShowcase(dt); return; }
     const car = this.car;
     const t = this.time * 0.18;
     const f = this.track.frameAt(car.s, this.camFrame || (this.camFrame = makeFrame()));
@@ -1107,6 +1217,42 @@ class Game {
     this.camera.quaternion.slerp(_q, 1 - Math.exp(-dt * 4));
     this.carModel.setFirstPerson(false);
     this.camera.fov = damp(this.camera.fov, 62, 2, dt);
+    this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * The title screen's showcase: the camera circles the Kestrel as it drives, the car sitting in the right
+   * of the frame beside the menu, and every few seconds it reconfigures into the next realm's form.
+   */
+  updateShowcase(dt) {
+    const car = this.car, sc = this.showcase;
+    sc.t -= dt;
+    if (sc.t <= 0) {
+      sc.t = 3.4;
+      sc.i = (sc.i + 1) % STORY_ORDER.length;
+      const r = REALMS[STORY_ORDER[sc.i]];
+      this.carModel.setMode(r.mode.name);
+      this.carModel.setAccent(r.accentHex);
+      this.hud.setAccent(r.accent);
+      this.hud.showcase(sc.i, r, STORY_ORDER.length);
+      if (sc.i > 0 || sc.played) this.audio.play('morph', { vol: 0.25 });
+      sc.played = true;
+    }
+    const f = this.track.frameAt(car.s, this.camFrame || (this.camFrame = makeFrame()));
+    const wide = this.camera.aspect > 1.15;
+    const a = this.time * 0.22 + 2.2;
+    const R = wide ? 6.4 : 8.2;
+    const want = _v.copy(car.pos).addScaledVector(f.t, Math.cos(a) * R).addScaledVector(f.b, Math.sin(a) * R).addScaledVector(f.n, 1.25 + Math.sin(this.time * 0.37) * 0.45);
+    // the orbit rides with the car (a lagging follow would let it drive away from the camera)
+    this.camera.position.copy(want);
+    const look = _v2.copy(car.pos).addScaledVector(f.n, 0.35);
+    const m = new THREE.Matrix4().lookAt(this.camera.position, look, f.n);
+    _q.setFromRotationMatrix(m);
+    // turn the camera left a touch so the car sits to the right of the menu
+    if (wide) _q.multiply(_q2.setFromAxisAngle(_v.set(0, 1, 0), 0.3));
+    if (!sc.cam) { this.camera.quaternion.copy(_q); sc.cam = true; } else this.camera.quaternion.slerp(_q, 1 - Math.exp(-dt * 6));
+    this.carModel.setFirstPerson(false);
+    this.camera.fov = damp(this.camera.fov, wide ? 46 : 58, 2, dt);
     this.camera.updateProjectionMatrix();
   }
 
@@ -1329,7 +1475,7 @@ class Game {
       // its lightning is heard, and close up it lights the whole sky; its wind carries grit past the car
       if (this.unravel.struck) {
         this.unravel.struck = 0;
-        if (gap < 450) { this.audio.play('thunder', { vol: 0.3 + 0.7 * clamp(1 - gap / 450, 0, 1), pan: Math.random() * 2 - 1 }); if (gap < 220) this.atmo.flash(0.4); }
+        if (gap < 450) { this.audio.play('thunder', { vol: 0.3 + 0.7 * clamp(1 - gap / 450, 0, 1), pan: Math.random() * 2 - 1 }); if (gap < 220) { this.atmo.flash(0.4); this.haptics.pulse(0.4, 0.15, 260, 1); } }
       }
       this.weather.setExtra('dust', clamp(1 - gap / 240, 0, 1) * 2.4);
     } else {
@@ -1338,6 +1484,14 @@ class Game {
       this.unravel.group.visible = false; this.unravel.placed = false; this.weather.setExtra('dust', 0);
     }
     this.gap = gap;
+
+    // the ghost of the best run: recorded along the road, replayed at the same run time
+    if (this.mode === 'story') {
+      const ghostOn = this.settings.ghost !== false && !run.unbound && this.cycle === 1 && !run.ended;
+      if (playing && !run.unbound) this.ghost.record(run.time, car);
+      const lead = this.ghost.update(dt, this.time, run.time, this.track, car, ghostOn);
+      if (this.frameN % 6 === 0) this.hud.ghost(ghostOn ? lead : null);
+    }
 
     // entities & hazards
     const threats = this.entities.update(dt, this.time, timeScale);
@@ -1366,6 +1520,17 @@ class Game {
       run.hullPrev = this.hull;
     }
     if (threats.length && playing && this.frameN % 90 === 0) this.audio.play('warn', { vol: 0.5 });
+
+    // continuous rumble: the low motor for rough ground, the storm and big boosts; the high one for speed,
+    // drifting and scraping. (One-shot pulses for events take over while they last.)
+    if (playing) {
+      const near = gap < 160 ? 1 - gap / 160 : 0;
+      const dLvl = car.anyDrift && car.grounded ? 0.18 + clamp(car.driftCharge / 3.4, 0, 1) * 0.22 : 0;
+      this.haptics.continuous(
+        clamp((car.grounded ? rough * 0.3 + brk * 0.2 : 0) + near * 0.45 + (car.boosting ? 0.1 : 0) + car.wallScrape * 0.3 + (this.pull || 0) * 0.5, 0, 1),
+        clamp((car.grounded ? clamp(car.speed / 110, 0, 1) * 0.06 : 0) + dLvl + (car.boosting || car.thrusting ? 0.22 : 0) + car.wallScrape * 0.45 + near * 0.2, 0, 1),
+      );
+    } else if (this.state === 'dying') this.haptics.continuous(0, 0);
 
     // ambient realm events
     if (playing) this.realmEvents(dt, realmProg);
@@ -1403,7 +1568,7 @@ class Game {
     for (const k of ['shield', 'overdrive', 'magnet', 'chrono']) if (this.powerups[k] > 0) pw.push({ type: k, frac: this.powerups[k] / POWERUPS[k].dur });
     if (this.frameN % 6 === 0) this.hud.setPowerups(pw);
     this.hud.update({
-      speed: car.fwdSpeed, score: run.score, mult: run.mult, best: this.save.best || 0, energy: this.energyRef.value, hull: this.hull,
+      speed: car.fwdSpeed, score: run.score, mult: run.mult, multTimer: run.multTimer, best: this.save.best || 0, energy: this.energyRef.value, hull: this.hull,
       infinite: this.powerups.overdrive > 0, boosting: car.boosting || car.thrusting, dist: run.dist, drifting: car.anyDrift, repairing: playing && !!run.repairing, noDamage: this.settings.damage === false,
       driftLevel: car.driftCharge > 3.4 ? 3 : car.driftCharge > 2.0 ? 2 : car.driftCharge > 0.9 ? 1 : 0,
       free: this.mode !== 'story', realm: this.mode === 'story' ? this.stage || 0 : STORY_ORDER.indexOf(this.realmIndex), realmProgress: realmProg, gap, cycleLen: STORY_CHUNKS * CHUNK_LEN,
@@ -1477,7 +1642,7 @@ class Game {
     // trauma shake
     this.trauma = Math.max(0, this.trauma - dt * 1.4);
     const speedBuzz = Math.min(1, car.speed / 90) * (car.grounded ? 0.04 : 0.01) + (car.boosting ? 0.03 : 0) + (this.gap < 150 ? (1 - this.gap / 150) * 0.12 : 0) + (this.pull || 0) * 0.14;
-    const sh = (this.settings.shake ? this.trauma * this.trauma + speedBuzz * speedBuzz : 0);
+    const sh = (this.shakeOn ? this.trauma * this.trauma + speedBuzz * speedBuzz : 0);
     const nt = this.time * 23;
     const shx = noise1(nt, 1) * sh * 0.09, shy = noise1(nt, 2) * sh * 0.09, shr = noise1(nt, 3) * sh * 0.05;
 
@@ -1523,7 +1688,8 @@ class Game {
     const portrait = clamp(1 - this.camera.aspect, 0, 0.6);
     const fovT = this.settings.fov * (1 + portrait * 0.55) + clamp(car.speed / 85, 0, 1.3) * 9 + (car.boosting ? 6 : 0) + (car.padTimer > 0 || car.turbo > 0 ? 4 : 0) + (this.pull || 0) * 18;
     this.fovCur = damp(this.fovCur > 0 ? this.fovCur : fovT, fovT, 3, dt);
-    this.camera.fov = this.fovCur;
+    this.fovKick = damp(this.fovKick, 0, 4, dt);
+    this.camera.fov = this.fovCur + this.fovKick;
     this.camera.updateProjectionMatrix();
   }
 
@@ -1573,9 +1739,19 @@ class Game {
     u.uDamage.value = Math.max(this.hull < 25 && playingLike ? 0.25 + 0.2 * Math.sin(this.time * 6) : 0, u.uDamage.value - dt * 1.8);
     u.uCrackAmt.value = fp ? this.crack.amount : 0;
     const boostFx = car.boosting || car.padTimer > 0 || car.turbo > 0 ? 1 : 0;
-    u.uRadial.value = damp(u.uRadial.value, playingLike ? boostFx * 0.5 + clamp((car.speed - 60) / 50, 0, 0.3) + pull * 0.7 : 0, 4, dt);
-    u.uAberr.value = damp(u.uAberr.value, boostFx * 0.3 + near * 0.8 + (this.powerups.chrono > 0 ? 0.4 : 0), 4, dt);
+    this.radialBase = damp(this.radialBase, playingLike ? boostFx * 0.5 + clamp((car.speed - 60) / 50, 0, 0.3) + pull * 0.7 : 0, 4, dt);
+    this.aberrBase = damp(this.aberrBase, boostFx * 0.3 + near * 0.8 + (this.powerups.chrono > 0 ? 0.4 : 0), 4, dt);
+    this.radialKick = damp(this.radialKick, 0, 3.2, dt); this.aberrKick = damp(this.aberrKick, 0, 3.5, dt);
+    u.uRadial.value = this.radialBase + this.radialKick;
+    u.uAberr.value = this.aberrBase + this.aberrKick;
     u.uFlash.value = Math.max(0, u.uFlash.value - dt * 1.6);
+    if (this.settings.reduceMotion) {
+      // Reduced Motion: no full-screen flashes, fringing or zoom blur (the storm's warp stays, softened: it is a warning)
+      u.uFlash.value = Math.min(u.uFlash.value, 0.12);
+      u.uAberr.value = Math.min(u.uAberr.value, 0.12);
+      u.uRadial.value = Math.min(u.uRadial.value, 0.12);
+      u.uRift.value = Math.min(u.uRift.value, 0.45);
+    }
     u.uVignette.value = 0.32 + near * 0.3;
     u.uDriveSpeed.value = car.speed;
     if (this.state === 'dying' && this.overReason === 'consumed') {
