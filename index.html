@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Riftline</title>
+  <meta name="description" content="RIFTLINE: a first-person, realm-hopping generative driving game." />
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="ui">
+    <div id="fade"></div>
+    <div id="letterbox"><i></i><i></i></div>
+    <!-- the ending is shown, not written: captions under the picture, and the title at the end of it -->
+    <div id="cine">
+      <div class="cine-title" id="cineTitle"><div class="k">THE FOLD IS CLOSED</div><h1>RIFTLINE</h1></div>
+      <div class="cine-cap" id="cineCap"><span id="cineWho"></span><p id="cineText"></p></div>
+      <button class="cine-skip" id="cineSkip">SKIP &#9656;</button>
+    </div>
+
+    <!-- loading -->
+    <section id="loading" class="screen show">
+      <div class="logo">RIFT<span>LINE</span></div>
+      <div class="loadbar"><i></i></div>
+      <div class="tip" id="loadTip">Stitching realms together…</div>
+    </section>
+
+    <!-- title -->
+    <section id="title" class="screen">
+      <div class="title-wrap">
+        <div class="logo big" data-text="RIFTLINE">RIFT<span>LINE</span></div>
+        <div class="tagline">Every realm. One road. Don't stop.</div>
+        <nav class="menu" data-back="">
+          <button data-action="story">Begin the Run</button>
+          <button data-action="free">Free Drive</button>
+          <button data-action="settings">Settings</button>
+          <button data-action="controls">Controls</button>
+        </nav>
+        <div class="records" id="records"></div>
+      </div>
+      <div class="foot">Arrows / gamepad to navigate · Enter to select · Headphones recommended</div>
+    </section>
+
+    <!-- intro crawl -->
+    <section id="intro" class="screen">
+      <div class="crawl" id="crawl"></div>
+      <div class="skip">Press <b>Enter</b> to skip</div>
+    </section>
+
+    <!-- free drive realm select -->
+    <section id="free" class="screen panel-screen dim">
+      <div class="panel wide">
+        <h2>Free Drive</h2>
+        <p class="sub">Drive any realm at your own pace. No Unraveling, no game over.</p>
+        <nav class="menu grid" id="realmGrid" data-back="@back"></nav>
+        <nav class="menu row" data-back="@back"><button data-action="back">Back</button></nav>
+      </div>
+    </section>
+
+    <!-- settings -->
+    <section id="settings" class="screen panel-screen dim">
+      <div class="panel">
+        <h2>Settings</h2>
+        <nav class="menu" id="settingsMenu" data-back="@back"></nav>
+      </div>
+    </section>
+
+    <!-- controls -->
+    <section id="controls" class="screen panel-screen dim">
+      <div class="panel wide">
+        <h2>Controls</h2>
+        <div class="controls-grid">
+          <div>
+            <h3>Keyboard</h3>
+            <dl>
+              <dt>W / ↑</dt><dd>Throttle</dd>
+              <dt>S / ↓</dt><dd>Brake · Reverse</dd>
+              <dt>A D / ← →</dt><dd>Steer</dd>
+              <dt>Space</dt><dd>Hop · hold in a turn to drift</dd>
+              <dt>Shift</dt><dd>Boost (rockets in space, turbo-props underwater)</dd>
+              <dt>E / Right-click</dt><dd>Handbrake: kick the tail out and drift it yourself</dd>
+              <dt>E · Q</dt><dd>Climb · dive, in the realms where the car flies (space, underwater)</dd>
+              <dt>Mouse</dt><dd>In those realms, move it left and right: the car slides across to where the pointer is</dd>
+              <dt>B</dt><dd>Look back</dd>
+              <dt>C</dt><dd>Camera: cockpit / hood / chase</dd>
+              <dt>Left-drag</dt><dd>Look around</dd>
+              <dt>R</dt><dd>Rift-jump recovery (if stuck)</dd>
+              <dt>M</dt><dd>Music on/off</dd>
+              <dt>H</dt><dd>Hide HUD</dd>
+              <dt>Esc / P</dt><dd>Pause</dd>
+            </dl>
+          </div>
+          <div>
+            <h3>Gamepad</h3>
+            <dl>
+              <dt>RT / LT</dt><dd>Throttle / Brake</dd>
+              <dt>Left stick</dt><dd>Steer</dd>
+              <dt>A</dt><dd>Hop · drift · climb when flying</dd>
+              <dt>X / RB</dt><dd>Boost</dd>
+              <dt>B</dt><dd>Handbrake (manual drift) · dive when flying</dd>
+              <dt>LB</dt><dd>Look back</dd>
+              <dt>Y</dt><dd>Camera</dd>
+              <dt>Right stick</dt><dd>Look around</dd>
+              <dt>Start</dt><dd>Pause</dd>
+            </dl>
+            <h3>Tips</h3>
+            <ul class="tips">
+              <li>Drift through turns and release for a mini-turbo: blue, orange, purple.</li>
+              <li>Handbrake drifts are all yours: steer to rotate, stay on the throttle to hold the slide. Turn Drift Assist off in Settings to make hop-drifts manual too.</li>
+              <li>Near misses, big air and shard chains build your multiplier.</li>
+              <li>The Unraveling feeds on stillness. Keep your speed up.</li>
+              <li>Each realm reconfigures the Kestrel. Watch the mode chip.</li>
+              <li>The hull (left gauge) repairs itself: stay clear of damage for five seconds, or get some air, and it starts to mend. Green crosses on the road put back 15.</li>
+              <li>Grip is not the same everywhere: desert sand and road shoulders are loose, snow skids, ice is worse.</li>
+              <li>In orbit and under the sea there is no road. Fly the corridor: steer, E to climb, Q to dive.</li>
+            </ul>
+          </div>
+        </div>
+        <nav class="menu row" data-back="@back"><button data-action="back">Back</button></nav>
+      </div>
+    </section>
+
+    <!-- pause -->
+    <section id="pause" class="screen panel-screen dim">
+      <div class="panel">
+        <h2>Paused</h2>
+        <p class="sub" id="pauseInfo"></p>
+        <nav class="menu" data-back="resume">
+          <button data-action="resume">Resume</button>
+          <button data-action="restart">Restart</button>
+          <button data-action="settings">Settings</button>
+          <button data-action="controls">Controls</button>
+          <button data-action="quit">Quit to Title</button>
+        </nav>
+      </div>
+    </section>
+
+    <!-- game over -->
+    <section id="gameover" class="screen panel-screen dim">
+      <div class="panel">
+        <div class="over-kicker">SIGNAL LOST</div>
+        <h2 id="overTitle">Consumed by the Unraveling</h2>
+        <p class="echo" id="overEcho"></p>
+        <div class="stats" id="overStats"></div>
+        <div class="newbest" id="newBest">NEW BEST</div>
+        <nav class="menu row" data-back="title">
+          <button data-action="restart">Run Again</button>
+          <button data-action="quit">Title</button>
+        </nav>
+      </div>
+    </section>
+
+    <!-- ending -->
+    <section id="ending" class="screen panel-screen end-card">
+      <div class="panel wide">
+        <div class="stats" id="endStats"></div>
+        <div class="end-found" id="endFound"></div>
+        <nav class="menu row" data-back="">
+          <button data-action="unbound">Keep Driving (Unbound)</button>
+          <button data-action="quit">Title</button>
+        </nav>
+      </div>
+    </section>
+
+    <!-- in-game HUD -->
+    <div id="hud">
+      <div class="hud-tl">
+        <div class="realm-numeral" id="hudNumeral">I</div>
+        <div>
+          <div class="realm-name" id="hudRealm">Verdant Hollow</div>
+          <div class="chips"><span class="chip" id="hudMode">TRAIL</span><span class="chip ghost" id="hudCycle">CYCLE I</span><span class="chip story" id="hudItems"></span></div>
+        </div>
+      </div>
+      <div class="hud-tc">
+        <div class="prog-label"><span id="hudEngine">ENGINE 100%</span><span id="hudDist">0.0 km</span></div>
+        <div class="prog" id="hudProg"><div class="prog-segs" id="hudSegs"></div><i class="prog-car" id="hudCar"></i><i class="prog-rift" id="hudRift"></i></div>
+        <div class="rift-dist" id="hudRiftDist"></div>
+      </div>
+      <div class="hud-tr">
+        <div class="score" id="hudScore">0</div>
+        <div class="mult" id="hudMult">x1</div>
+        <div class="best" id="hudBest"></div>
+      </div>
+      <div class="hud-br">
+        <div class="drift" id="hudDrift"><i></i><i></i><i></i></div>
+        <div class="cluster">
+          <div class="speed"><span id="hudSpeed">0</span><small>km/h</small></div>
+        </div>
+      </div>
+      <div id="hullbar">
+        <div class="bb-val" id="hudHullVal">100</div>
+        <div class="bb-track"><i class="ghost" id="hudHullGhost"></i><i id="hudHull"></i></div>
+        <div class="bb-label" id="hudHullLabel">HULL</div>
+      </div>
+      <div id="boostbar">
+        <div class="bb-val" id="hudBoostVal">60</div>
+        <div class="bb-track"><i id="hudBoost"></i></div>
+        <div class="bb-label">BOOST</div>
+      </div>
+      <div class="hud-r" id="hudPowers"></div>
+      <div class="threats"><div class="threat left" id="threatL"></div><div class="threat right" id="threatR"></div><div class="threat ahead" id="threatA"></div></div>
+      <div id="handover"><span>ECHO DRIVING</span><i><b></b></i></div>
+      <div id="popups"></div>
+      <div id="hint"></div>
+    </div>
+
+    <div id="radio">
+      <div class="radio-who" id="radioWho">ECHO</div>
+      <div class="radio-text" id="radioText"></div>
+      <div class="radio-wave"><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+
+    <div id="banner">
+      <div class="b-kicker" id="bannerKicker">REALM II</div>
+      <div class="b-title" id="bannerTitle">Monsoon Ghats</div>
+      <div class="b-sub" id="bannerSub"></div>
+      <div class="b-mode" id="bannerMode"></div>
+    </div>
+    <div id="toast"></div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "name": "riftline",
+  "private": true,
+  "version": "1.0.0",
+  "description": "RIFTLINE - a first-person, realm-hopping generative driving game built with three.js",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:single": "vite build --mode single",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@fontsource/orbitron": "^5.3.0",
+    "@fontsource/rajdhani": "^5.3.0",
+    "three": "0.186.1"
+  },
+  "devDependencies": {
+    "vite": "~7.3.7",
+    "vite-plugin-singlefile": "~2.3.3"
+  }
+}
