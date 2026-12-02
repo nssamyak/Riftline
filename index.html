@@ -93,6 +93,9 @@
               <dt>Left-drag</dt><dd>Look around</dd>
               <dt>R</dt><dd>Rift-jump recovery (if stuck)</dd>
               <dt>M</dt><dd>Music on/off</dd>
+              <dt>F</dt><dd>Fire a missile: at the next sealed gate or barricade, or whatever is in your lane</dd>
+              <dt>X (hold)</dt><dd>Hack: open a sealed gate, or lower a raised drawbridge</dd>
+              <dt>T</dt><dd>Slow time for the world (not for you): for getting through giant fans. Press again to stop</dd>
               <dt>H</dt><dd>Hide HUD</dd>
               <dt>Esc / P</dt><dd>Pause</dd>
             </dl>
@@ -107,6 +110,7 @@
               <dt>B</dt><dd>Handbrake (manual drift) · dive when flying</dd>
               <dt>LB</dt><dd>Look back</dd>
               <dt>Y</dt><dd>Camera</dd>
+              <dt>D-pad ▲ ▶ ▼</dt><dd>Missile · hack (hold) · slow time</dd>
               <dt>Right stick</dt><dd>Look around</dd>
               <dt>Start</dt><dd>Pause</dd>
             </dl>
@@ -211,6 +215,12 @@
       <div id="handover"><span>ECHO DRIVING</span><i><b></b></i></div>
       <div id="popups"></div>
       <div id="hint"></div>
+      <div id="kitPrompt"></div>
+      <div id="kit">
+        <div class="k-slot" id="kMis"><b class="k-key">F</b><span class="k-name">MISSILES</span><span class="k-pips" id="kMisPips"></span></div>
+        <div class="k-slot" id="kHack"><b class="k-key">X</b><span class="k-name">HACK</span><span class="k-ring"></span></div>
+        <div class="k-slot" id="kTime"><b class="k-key">T</b><span class="k-name">SLOW TIME</span><span class="k-meter"><i id="kTimeBar"></i></span></div>
+      </div>
     </div>
 
     <div id="radio">

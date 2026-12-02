@@ -31,6 +31,7 @@ import { HUD, Menus, roman } from './ui/hud.js';
 import { TouchControls } from './ui/touch.js';
 import { Haptics } from './core/haptics.js';
 import { Ghost } from './fx/ghost.js';
+import { Kit, SLOW } from './vehicle/kit.js';
 
 const SAVE_KEY = 'riftline.save.v1';
 const QUALITY = {
@@ -96,6 +97,7 @@ class Game {
     this.car = new Car(null);
     this.world = new World(this);
     this.entities = new EntityManager(this);
+    this.kit = new Kit(this); // missiles, hacking, slowed time
     this.unravel = new Unraveling(this.scene);
     this.portalLight = new THREE.PointLight(0xffffff, 0, 320, 1.4);
     this.scene.add(this.portalLight);
@@ -143,6 +145,8 @@ class Game {
   // Unraveling still ends the run if it catches the car.)
   get hull() { return this._hull; }
   set hull(v) { if (this.settings && this.settings.damage === false && v < this._hull) return; this._hull = v; }
+  /** Is the world running slow (the Kestrel's time drive, or a Chrono power-up)? The car never is. */
+  get worldSlow() { return !!(this.kit && this.kit.slowing) || this.powerups.chrono > 0; }
   /** The second line of a crash popup: what the hit cost. */
   lost(d) { return this.settings.damage === false ? 'NO DAMAGE' : `−${Math.round(d)} hull`; }
 
@@ -385,6 +389,7 @@ class Game {
     this.story.cycle = 1;
     this.lineToken = (this.lineToken || 0) + 1;
     this.slow = null; this.fovKick = 0; this.aberrKick = 0; this.radialKick = 0;
+    this.kit.reset();
     // the ghost records story runs; playback starts at run time zero
     if (mode === 'story') this.ghost.start(); else this.ghost.stopRecording();
     this.ghost.hide();
@@ -574,6 +579,7 @@ class Game {
     }
     else { this.fx.explosion(this.car.pos, 1.6); this.audio.play('explosion', { vol: 1.3 }); this.trauma = 1; }
     this.story.reset();
+    this.kit.stop();
     this.story.say(reason === 'consumed' ? LINES.consumed : LINES.destroyed);
     this.haptics.pulse(1, 1, 900, 5);
     this.slow = null;
@@ -626,6 +632,7 @@ class Game {
     run.ended = true;
     this.state = 'ending';
     this.hud.showHud(false);
+    this.kit.stop();
     this.story.queue.length = 0; this.story.current = null; this.story.timer = 0;
     this.save.completed = true;
     if (!run.unbound) this.ghost.finish(run, true);
@@ -716,6 +723,16 @@ class Game {
   }
 
   onPowerup(e) {
+    if (e.type === 'missile') {
+      // a missile pod: two more for the launcher
+      const before = this.kit.ammo;
+      this.kit.ammo = Math.min(this.kit.maxAmmo, this.kit.ammo + 2);
+      this.audio.play('powerup', { vol: 0.7 }); this.haptics.pulse(0.1, 0.45, 110, 1);
+      this.fx.pickupRing(e.obj.position, 0xffb45a);
+      this.hud.popup(this.kit.ammo > before ? `+${this.kit.ammo - before} MISSILE${this.kit.ammo - before > 1 ? 'S' : ''}` : 'LAUNCHER FULL', '', '#ffb45a');
+      this.addScore(80);
+      return;
+    }
     if (e.type === 'cell') {
       // a hull cell: a small repair lying on the road
       this.hull = Math.min(100, this.hull + CELL_HULL);
@@ -736,7 +753,7 @@ class Game {
       case 'overdrive': this.powerups.overdrive = def.dur; this.energyRef.value = 100; this.audio.play('boostStart'); break;
       case 'magnet': this.powerups.magnet = def.dur; break;
       case 'repair': this.hull = Math.min(100, this.hull + 40); this.crack.clear(); this.audio.play('repair'); break;
-      case 'chrono': this.powerups.chrono = def.dur; this.audio.play('chrono'); break;
+      case 'chrono': this.powerups.chrono = def.dur; this.kit.time = 100; this.audio.play('chrono'); break;
       case 'shockwave': {
         const n = this.entities.shockwave(190);
         this.audio.play('shock'); this.shake(0.5); this.atmo.flash(0.6);
@@ -859,6 +876,29 @@ class Game {
     }
   }
 
+  /** A gate, barricade or bridge is out of the way (hacked open, blown apart, or lowered). */
+  onBlockerCleared(e, how) {
+    if (this.mode === 'attract') return;
+    this.addScore(300); this.bumpMult(0.25);
+    const label = how === 'bridge' ? 'BRIDGE DOWN' : how === 'hack' ? 'GATE OPEN' : e.blocker === 'BARRICADE' ? 'BARRICADE DOWN' : 'GATE BLOWN';
+    this.hud.popup(label, `+${Math.round(300 * this.run.mult)}`, how === 'blast' ? '#ffcf6a' : '#7ff4ff');
+    this.haptics.pulse(how === 'blast' ? 0.8 : 0.3, 0.6, how === 'blast' ? 380 : 200, 2);
+  }
+  /** The hack beam got through: the lock gives, or the bridge starts to come down. */
+  onHacked(e) {
+    this.audio.play('uiSelect', { ui: true }); this.audio.play('powerup', { vol: 0.45 });
+    this.fx.pickupRing(e.aim(_v.clone()), 0x5ff6ff);
+    this.hud.popup('ACCESS GRANTED', e.blocker === 'BRIDGE UP' ? 'bridge lowering' : '', '#7ff4ff');
+    this.addScore(150);
+  }
+  /** Through a fan without touching a blade. */
+  onFanThreaded() {
+    if (this.mode === 'attract') return;
+    this.addScore(400); this.bumpMult(0.5);
+    this.hud.popup('THREADED THE FAN', `+${Math.round(400 * this.run.mult)}`, '#9ad8ff');
+    this.audio.play('whoosh', { vol: 0.7 }); this.haptics.pulse(0.15, 0.7, 160, 2);
+  }
+
   /** Ploughed through something harmless (lab clutter). */
   onClutter() {
     if (this.mode === 'attract') return;
@@ -975,7 +1015,7 @@ class Game {
     const car = this.car;
     let s = car.s;
     for (const ci of [Math.floor(s / CHUNK_LEN) - 1, Math.floor(s / CHUNK_LEN), Math.floor(s / CHUNK_LEN) + 1]) {
-      for (const f of this.track.features.get(ci) || []) if (f.type === 'gap' && s > f.s0 - 30 && s < f.s1 + 10) s = Math.min(s, f.s0 - 52);
+      for (const f of this.track.features.get(ci) || []) if ((f.type === 'gap' || f.type === 'bridge') && s > f.s0 - 30 && s < f.s1 + 10) s = Math.min(s, f.s0 - 52);
     }
     s = Math.max(this.track.sMin() + 10, s - 6);
     // on the breaking lake there is nothing left behind to stand on: come back ahead, on ice that still holds
@@ -1072,6 +1112,7 @@ class Game {
           if (this.state === 'playing') {
             this.haptics.pulse(0.7, 0.6, 400, 3);
             if (ev.ice && !ev.lava) { this.fx.splash(car.pos.clone(), 0xd0f0ff, 40); this.audio.play('splash'); this.hud.popup('THROUGH THE ICE', '', '#a8d8ff'); }
+            if (ev.gap && !ev.lava) this.hud.popup('INTO THE GORGE', 'lower the bridge first', '#ffcf6a');
             if (ev.lava) {
               this.fx.explosion(car.pos, 1.2); this.audio.play('explosion', { vol: 0.9 });
               this.hud.popup('INTO THE LAVA', '', '#ff7a4a');
@@ -1107,8 +1148,9 @@ class Game {
     this.fovKick = Math.max(this.fovKick, 16);
     this.haptics.pulse(0.6, 1, 750, 4);
     this.slowmo(0.4, 0.7, { force: true });
-    // through a portal, the hull is whole again
+    // through a portal, the hull is whole again, and there is one more missile in the launcher
     if (this.hull < 100) { this.hull = 100; this.crack.clear(); this.run.repairing = false; this.hud.popup('HULL RESTORED', '', '#7affa8'); }
+    if (this.kit.ammo < this.kit.maxAmmo) { this.kit.ammo++; setTimeout(() => this.hud.popup('MISSILE REARMED', '', '#ffb45a'), 700); }
     const r = this.realm;
     this.itemsChip();
     if (cycleChanged && this.mode === 'story') {
@@ -1355,9 +1397,10 @@ class Game {
     this.stepPhysics(dt, control);
     if (car.boosting && !wasBoost) this.audio.play('boostStart', { vol: 0.6 });
     this.handleCarEvents();
+    this.kit.update(dt, inp, playing);
 
-    // timers
-    const timeScale = this.powerups.chrono > 0 ? 0.35 : 1;
+    // timers (slowed time runs the world slow, never the car)
+    const timeScale = this.kit.slowing ? SLOW : this.powerups.chrono > 0 ? 0.35 : 1;
     for (const k in this.powerups) this.powerups[k] = Math.max(0, this.powerups[k] - dt);
     run.invuln = Math.max(0, run.invuln - dt);
     run.comboTimer -= dt;
@@ -1567,6 +1610,7 @@ class Game {
     const pw = [];
     for (const k of ['shield', 'overdrive', 'magnet', 'chrono']) if (this.powerups[k] > 0) pw.push({ type: k, frac: this.powerups[k] / POWERUPS[k].dur });
     if (this.frameN % 6 === 0) this.hud.setPowerups(pw);
+    this.hud.kit(this.kit.state());
     this.hud.update({
       speed: car.fwdSpeed, score: run.score, mult: run.mult, multTimer: run.multTimer, best: this.save.best || 0, energy: this.energyRef.value, hull: this.hull,
       infinite: this.powerups.overdrive > 0, boosting: car.boosting || car.thrusting, dist: run.dist, drifting: car.anyDrift, repairing: playing && !!run.repairing, noDamage: this.settings.damage === false,
@@ -1735,12 +1779,12 @@ class Game {
     u.uHeat.value = damp(u.uHeat.value, r.id === 'desert' ? 1 : r.id === 'ash' ? 0.5 : 0, 1, dt);
     u.uWater.value = damp(u.uWater.value, r.id === 'sea' ? 1 : 0, 1, dt);
     u.uRift.value = damp(u.uRift.value, near, 3, dt);
-    u.uDesat.value = damp(u.uDesat.value, this.powerups.chrono > 0 ? 1 : 0, 4, dt);
+    u.uDesat.value = damp(u.uDesat.value, this.worldSlow && playingLike ? 1 : 0, 4, dt);
     u.uDamage.value = Math.max(this.hull < 25 && playingLike ? 0.25 + 0.2 * Math.sin(this.time * 6) : 0, u.uDamage.value - dt * 1.8);
     u.uCrackAmt.value = fp ? this.crack.amount : 0;
     const boostFx = car.boosting || car.padTimer > 0 || car.turbo > 0 ? 1 : 0;
     this.radialBase = damp(this.radialBase, playingLike ? boostFx * 0.5 + clamp((car.speed - 60) / 50, 0, 0.3) + pull * 0.7 : 0, 4, dt);
-    this.aberrBase = damp(this.aberrBase, boostFx * 0.3 + near * 0.8 + (this.powerups.chrono > 0 ? 0.4 : 0), 4, dt);
+    this.aberrBase = damp(this.aberrBase, boostFx * 0.3 + near * 0.8 + (this.worldSlow && playingLike ? 0.4 : 0), 4, dt);
     this.radialKick = damp(this.radialKick, 0, 3.2, dt); this.aberrKick = damp(this.aberrKick, 0, 3.5, dt);
     u.uRadial.value = this.radialBase + this.radialKick;
     u.uAberr.value = this.aberrBase + this.aberrKick;

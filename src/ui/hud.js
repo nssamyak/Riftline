@@ -66,6 +66,24 @@ export class HUD {
     el.className = 'chip story' + (kind === 'recorder' ? ' rec' : '');
   }
 
+  /** The Kestrel's systems: missiles left, the slowed-time meter, hacking, and what to use on what is ahead. */
+  kit(st) {
+    const el = this.el.kit || (this.el.kit = document.getElementById('kit'));
+    if (!el) return;
+    const pips = '<i class="on"></i>'.repeat(st.ammo) + '<i></i>'.repeat(Math.max(0, st.max - st.ammo));
+    if (this.cache.kitPips !== pips) { this.cache.kitPips = pips; document.getElementById('kMisPips').innerHTML = pips; }
+    const t = Math.round(st.time);
+    if (this.cache.kitT !== t) { this.cache.kitT = t; document.getElementById('kTimeBar').style.width = t + '%'; }
+    const hp = Math.round(st.hackP * 100);
+    if (this.cache.kitH !== hp) { this.cache.kitH = hp; document.getElementById('kHack').style.setProperty('--p', st.hackP.toFixed(3)); }
+    const cls = (id, c) => { const e = document.getElementById(id); if (e.className !== c) e.className = c; };
+    cls('kMis', 'k-slot' + (st.ammo ? '' : ' empty') + (st.wantMissile && st.ammo ? ' ready' : ''));
+    cls('kHack', 'k-slot' + (st.hackReady ? ' ready' : '') + (st.hackP > 0 ? ' active' : ''));
+    cls('kTime', 'k-slot' + (st.slowing ? ' active' : st.wantSlow && st.time >= 10 ? ' ready' : '') + (st.time < 10 && !st.slowing ? ' empty' : ''));
+    const pr = document.getElementById('kitPrompt');
+    if (this.cache.kitPr !== st.prompt) { this.cache.kitPr = st.prompt; pr.innerHTML = st.prompt; pr.classList.toggle('on', !!st.prompt); }
+  }
+
   /** The line above the progress bar: what the run is heading for. */
   goal(text) { this.set('hudEngine', 'text', text); }
 

@@ -91,7 +91,7 @@
     if (name) await shot(name);
     return { id: s.id, dur: +s.dur.toFixed(1), k };
   };
-  const HAZARD = (e) => e.alive && !['powerup', 'ambient', 'clutter', 'ring', 'deco', 'keystone'].includes(e.kind);
+  const HAZARD = (e) => e.alive && !e.blocker && !['powerup', 'ambient', 'clutter', 'ring', 'deco', 'keystone'].includes(e.kind); // (blockers stay: they are tested on purpose)
   // let ECHO's autopilot drive (no hazards) and report how it went
   window.echoLap = async (realm, frames = 900, cruise = 34) => {
     await startRealm(realm);

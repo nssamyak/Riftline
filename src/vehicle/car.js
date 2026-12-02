@@ -569,7 +569,9 @@ export class Car {
     void hw;
 
     // ---- failure states
-    if (this.h < (env.lava ?? env.sink ?? -28)) this.emit('fell', { lava: env.lava != null, ice: env.sink != null });
+    // (into a gorge the car falls a long way before it counts; through lake ice it counts at once)
+    const inGap = env.lava == null && tr.isGap(this.s);
+    if (this.h < (inGap ? -24 : env.lava ?? env.sink ?? -28)) this.emit('fell', { lava: env.lava != null, ice: !inGap && env.sink != null, gap: inGap });
     const upDot = up.dot(wInfo.n);
     if (upDot < 0.1 && this.speed < 7) { this.flipTimer += h; if (this.flipTimer > 1.4) { this.flipTimer = 0; this.emit('flipped'); } }
     else this.flipTimer = 0;

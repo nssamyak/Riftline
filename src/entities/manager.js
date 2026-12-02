@@ -4,6 +4,7 @@ import { REALMS, CHUNK_LEN, POWERUPS, STORY_ORDER } from '../world/realms.js';
 import { RNG } from '../core/rng.js';
 import { LOGS, RECORDERS } from '../story/story.js';
 import { HoloLog, Cradle, EngineBore, LaunchRail, RealmWindow, Recorder, WreckOne } from './storyitems.js';
+import { SealedGate, Barricade, Drawbridge, Fan, MissilePod } from './blockers.js';
 import { makeFrame } from '../world/track.js';
 import { ShardField, PowerUp, BoostRing, Bouncer, Keystone, HullCell } from './base.js';
 import {
@@ -152,6 +153,7 @@ export class EntityManager {
     for (const f of feats) {
       if (f.type === 'bouncer' && f.s >= s0 && f.s < s1) this.add(new Bouncer(this, f), ci);
       if (f.type === 'ring' && f.s >= s0 && f.s < s1) this.add(new BoostRing(this, f.s, f.d, f.h), ci);
+      if (f.type === 'bridge' && f.s0 >= s0 && f.s0 < s1) this.add(new Drawbridge(this, f), ci);
       if (f.type === 'ramp' && f.s0 >= s0 && f.s0 < s1) {
         // reward the jump with an arc of shards
         const sd = f.full ? 0 : f.d;
@@ -190,6 +192,12 @@ export class EntityManager {
       }
     }
 
+    // ---- missile pods: where there are things to blow up, and more often when the launcher is low
+    if (realm.blockers && g.mode !== 'attract' && s0 > 300 && rng.chance(0.05 + (g.kit.ammo < 2 ? 0.08 : 0))) {
+      const s = s0 + rng.range(8, CHUNK_LEN - 8);
+      if (!tr.isGap(s)) this.add(new MissilePod(this, s, flying ? 0 : rng.range(-w / 2 + 3, w / 2 - 3), this.hAt(s, 1.4, 1.4)), ci);
+    }
+
     // ---- hull cells: small repairs lying on the road, about one every 200 m, and more when the car is hurt
     if (g.mode !== 'attract' && s0 > 200) {
       const cells = (rng.chance(0.32) ? 1 : 0) + (g.hull < 60 && rng.chance(0.3) ? 1 : 0) + (g.hull < 30 && rng.chance(0.3) ? 1 : 0);
@@ -223,18 +231,31 @@ export class EntityManager {
 
     if (safe || piece) return; // a set piece is its own event: nothing else is laid in it
 
+    // ---- blockers: a gate, a barricade or a fan across the whole road (see blockers.js)
+    const used = [];
+    const nearBig = (s) => feats.some((f) => (f.type === 'ramp' || f.type === 'gap' || f.type === 'pad' || f.type === 'bridge') && s > (f.s0 ?? f.s) - 60 && s < (f.s1 ?? (f.s0 ?? f.s) + (f.len || 4)) + 30);
+    const bk = realm.blockers;
+    if (bk && g.mode !== 'attract' && rng.chance(bk.rate * (0.6 + diff * 0.8))) {
+      const type = rng.weighted(bk.types), s = s0 + rng.range(12, CHUNK_LEN - 12);
+      if (!tr.isGap(s) && !tr.isGap(s - 20) && !tr.isGap(s + 20) && !nearBig(s) && s - this.lastHazardS > 40) {
+        this.add(type === 'gate' ? new SealedGate(this, s) : type === 'fan' ? new Fan(this, s) : new Barricade(this, s), ci);
+        used.push(s); this.lastHazardS = s + 20;
+        // a barricade always comes with the means to clear it
+        if (type === 'barricade') this.add(new MissilePod(this, s - 150, rng.range(-w / 4, w / 4), this.hAt(s - 150, 1.4, 1.4)), ci);
+      }
+    }
+
     // ---- hazards
     const lambda = realm.hazardRate * (0.42 + 1.0 * diff);
     let n = 0; { let L = Math.exp(-lambda), p = 1; do { n++; p *= rng.next(); } while (p > L && n < 6); n -= 1; }
     n = Math.min(n, 3);
-    const used = [];
     for (let k = 0; k < n; k++) {
       let s = 0, ok = false;
       for (let tries = 0; tries < 6 && !ok; tries++) {
         s = s0 + rng.range(4, CHUNK_LEN - 4);
         ok = s - this.lastHazardS > 20 && used.every((u) => Math.abs(u - s) > 20) && !tr.isGap(s) && !tr.isGap(s + 6) && !tr.isGap(s - 6);
         if (storyS != null && Math.abs(s - storyS) < 18) ok = false;
-        if (ok) for (const f of feats) if ((f.type === 'ramp' || f.type === 'gap' || f.type === 'pad') && s > (f.s0 ?? f.s) - 12 && s < (f.s0 ?? f.s) + (f.len || (f.s1 ? f.s1 - f.s0 : 4)) + 14) ok = false;
+        if (ok) for (const f of feats) if ((f.type === 'ramp' || f.type === 'gap' || f.type === 'pad' || f.type === 'bridge') && s > (f.s0 ?? f.s) - 12 && s < (f.s0 ?? f.s) + (f.len || (f.s1 ? f.s1 - f.s0 : 4)) + 14) ok = false;
       }
       if (!ok) continue;
       used.push(s);
@@ -296,8 +317,9 @@ export class EntityManager {
     const car = this.game.car;
     let n = 0;
     for (const e of this.list) {
-      if (!e.alive || e.kind === 'powerup' || e.kind === 'ambient' || e.kind === 'deco' || e.kind === 'ring' || e.kind === 'clutter' || e.kind === 'keystone') continue;
+      if (!e.alive || e.permanent || e.cleared || e.kind === 'powerup' || e.kind === 'ambient' || e.kind === 'deco' || e.kind === 'ring' || e.kind === 'clutter' || e.kind === 'keystone') continue;
       if (e.s > car.s - 5 && e.s < car.s + range) {
+        if (e.blast) { e.blast(); n++; continue; }
         const p = e.obj.position.clone().add(new THREE.Vector3(0, 1, 0));
         this.game.fx.rift(p);
         e.kill(); n++;
@@ -341,7 +363,7 @@ export class EntityManager {
             const result = g.onEntityHit(e, hit);
             e.nearMissDone = true;
             if (result === 'bump') e.hitCooldown = 0.2;
-            else { e.hitCooldown = 1.0; e.wasHit = true; }
+            else { e.hitCooldown = e.blocker ? 0.15 : 1.0; e.wasHit = true; } // (a wall stays a wall: no driving through it while it recovers)
           }
         }
         if (e.kind !== 'powerup' && e.kind !== 'clutter' && !e.wasHit && !e.nearMissDone && e.colliders.length) {

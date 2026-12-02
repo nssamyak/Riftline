@@ -4,6 +4,8 @@ export const CHUNK_SAMPLES = 32;     // samples per chunk
 export const DS = 2;                 // meters between track samples
 export const CHUNK_LEN = CHUNK_SAMPLES * DS; // 64 m
 export const REALM_CHUNKS = 44;      // ~2.8 km per realm (a realm can set its own `chunks`)
+// Obstacles that need the Kestrel's systems (see entities/blockers.js): `bridge` is the chance a new road
+// segment is a drawbridge over a gorge; `blockers.rate` the chance per chunk of a gate, barricade or fan.
 export const CYCLES_TO_END = 1;      // the story is one pass; later laps are the free-running "Unbound" mode
 // The order the story visits the realms in (indices into REALMS).
 export const STORY_ORDER = [1, 0, 4, 2, 3, 7, 5, 6]; // ghats, forest, lava, desert, ice, sea, lab, space
@@ -11,6 +13,7 @@ export const STORY_ORDER = [1, 0, 4, 2, 3, 7, 5, 6]; // ghats, forest, lava, des
 export const REALMS = [
   {
     id: 'forest', name: 'Verdant Hollow', numeral: 'II',
+    bridge: 0.05, blockers: { rate: 0.06, types: { barricade: 1, gate: 0.45 } },
     subtitle: 'The first fracture. Ancient woods that still remember the world.',
     accent: '#8dffb0', accentHex: 0x8dffb0,
     mode: { name: 'TRAIL', desc: 'Balanced grip · SPACE hop · hold SPACE in a turn to drift' },
@@ -37,6 +40,7 @@ export const REALMS = [
   },
   {
     id: 'ghats', name: 'Monsoon Ghats', numeral: 'I',
+    bridge: 0.06, // drawbridges over the gorges (no gates or barricades yet: the run is still starting)
     subtitle: 'Western Ghats in monsoon. Hairpins, mist, and traffic that will not yield.',
     accent: '#7fe0ff', accentHex: 0x7fe0ff,
     mode: { name: 'MONSOON', desc: 'Wet-weather tyres · watch the hairpins · trucks on the right' },
@@ -63,6 +67,7 @@ export const REALMS = [
   },
   {
     id: 'desert', name: 'Ember Dunes', numeral: 'IV',
+    bridge: 0.04, blockers: { rate: 0.08, types: { gate: 1, barricade: 0.7 } },
     subtitle: 'An endless sunset. Something enormous swims beneath the sand.',
     accent: '#ffb46b', accentHex: 0xffb46b,
     mode: { name: 'DUNE SKIMMER', desc: 'The road grips · sand drifts and the shoulders do not · dune crests launch you' },
@@ -88,6 +93,7 @@ export const REALMS = [
   },
   {
     id: 'snow', name: 'Frostspine Pass', numeral: 'V',
+    bridge: 0.05, blockers: { rate: 0.07, types: { gate: 1, barricade: 0.6 } },
     subtitle: 'A night pass under the aurora. Ice on the road, thunder in the snowpack.',
     accent: '#a8d8ff', accentHex: 0xa8d8ff,
     mode: { name: 'SPIKE', desc: 'Packed snow: the car slides more here than anywhere, so brake early · ice is slicker still' },
@@ -115,6 +121,7 @@ export const REALMS = [
   },
   {
     id: 'ash', name: 'Cinder Fault', numeral: 'III',
+    bridge: 0.05, blockers: { rate: 0.07, types: { barricade: 1, gate: 0.5 } },
     subtitle: 'The fold split the earth open here. What is left of the road crosses the lava.',
     accent: '#ff7a4a', accentHex: 0xff7a4a,
     mode: { name: 'RAM PLATING', desc: 'Broken ground: the road bucks · jump the fallen bridges · rock spikes do not move' },
@@ -141,6 +148,7 @@ export const REALMS = [
   },
   {
     id: 'lab', name: 'Halcyon Institute', numeral: 'VII',
+    blockers: { rate: 0.13, types: { gate: 1.3, fan: 1, barricade: 0.5 } },
     // the story's last act runs long. Set pieces are given in chunks from the start of the realm, and the
     // road through them is straight and bare: the Engine hall, then the launch rail up into orbit
     chunks: 64, setPieces: { hall: [43, 48], rail: [58, 64] }, veyAt: 0.8,
@@ -168,6 +176,7 @@ export const REALMS = [
   },
   {
     id: 'space', name: 'Orbital Belt', numeral: 'VIII',
+    blockers: { rate: 0.1, types: { fan: 1 } },
     chunks: 56, veyAt: 0.25,
     subtitle: 'The fold tore the sky open. No road up here, only a tunnel through the wreckage.',
     accent: '#c08bff', accentHex: 0xc08bff,
@@ -196,6 +205,7 @@ export const REALMS = [
   },
   {
     id: 'sea', name: 'The Abyss', numeral: 'VI',
+    blockers: { rate: 0.11, types: { fan: 1 } },
     subtitle: 'A trench at the bottom of the world. The drowned Institute lies at the end of the current.',
     accent: '#4fffd8', accentHex: 0x4fffd8,
     mode: { name: 'PROPELLER', desc: 'Ride the current · move the mouse (or A/D) to slide across it · E rises, Q dives' },

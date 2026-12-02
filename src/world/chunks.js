@@ -524,7 +524,7 @@ export class World {
         const brk = realm.breakup ? tr.breakAt(fr.s, ci) : 0;
         const lk = realm.lakes ? tr.lakeAt(fr.s, ci) : 0;
         let chasm = 0;
-        if (realm.physics.lava != null) for (let q = -3; q <= 3; q++) { const g2 = frames[i + q]; if (g2 && g2.gapRaw) chasm = Math.max(chasm, 1 - Math.abs(q) * 0.3); }
+        for (let q = -3; q <= 3; q++) { const g2 = frames[i + q]; if (g2 && g2.gapRaw) chasm = Math.max(chasm, 1 - Math.abs(q) * 0.3); }
         // edge point (slightly below the road edge)
         const ex = fr.p.x + fr.b.x * hw * side, ey = fr.p.y + fr.b.y * hw * side - 0.04 - drop, ez = fr.p.z + fr.b.z * hw * side;
         let hx = fr.b.x, hz = fr.b.z; const hl = Math.hypot(hx, hz) || 1; hx = (hx / hl) * side; hz = (hz / hl) * side;
@@ -537,7 +537,8 @@ export class World {
           let h = terrainHeight(profile, side, u, wx, wz);
           if (tBlend < 1) h = lerp(terrainHeight(prevRealm.terrain.profile, side, u, wx, wz), h, tBlend);
           if (brk > 0) h += brk * (plates(wx / 13, wz / 13, 17) - 0.42) * 15 * smoothstep(1.5, 10, u);
-          if (chasm > 0) h = lerp(h, Math.min(h, -9.5), chasm * (1 - smoothstep(16, 46, u)));
+          // (over lava the chasm only needs to reach the lava; a drawbridge's gorge goes deeper than a car can fall)
+          if (chasm > 0) h = lerp(h, Math.min(h, realm.physics.lava != null ? -9.5 : -40), chasm * (1 - smoothstep(16, 46, u)));
           if (lk > 0) h = lerp(h, -0.1, lk * (1 - smoothstep(120, 210, u))); // the lake: level ice out to its shore
           let y = ey + h;
           if (crowded && u > 2) y = this._capUnderRoad(wx, wz, fr.s, y, RING_GAP[r], oy);
@@ -1098,7 +1099,7 @@ export class World {
     const calm = tr.chunkInfo(ci + 1).realm !== info.realm || tr.chunkInfo(ci - 1).realm !== info.realm || ci < 3;
     const rot = Math.atan2(-midFr.b.z, midFr.b.x);
     const feats = tr.features.get(ci) || [];
-    const busy = feats.some((f) => f.type === 'gap' || f.type === 'ramp');
+    const busy = feats.some((f) => f.type === 'gap' || f.type === 'ramp' || f.type === 'bridge');
     // light shafts
     if (realm.shafts) {
       const pos = [], al = [], uvs = [];

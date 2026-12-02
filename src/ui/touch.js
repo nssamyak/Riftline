@@ -16,6 +16,11 @@ export class TouchControls {
         <button type="button" class="t-btn small" data-k="brake" aria-label="Brake">BRAKE</button>
         <button type="button" class="t-btn big" data-k="hop" aria-label="Hop">HOP</button>
       </div>
+      <div class="t-kit">
+        <button type="button" class="t-btn small" data-k="missile" aria-label="Fire a missile">MISSILE</button>
+        <button type="button" class="t-btn small" data-k="hack" aria-label="Hold to hack">HACK</button>
+        <button type="button" class="t-btn small" data-k="slow" aria-label="Slow time">SLOW</button>
+      </div>
       <button type="button" class="t-btn t-pause" data-k="pause" aria-label="Pause">II</button>`;
     document.getElementById('ui').appendChild(root);
     this.root = root;
@@ -51,6 +56,6 @@ export class TouchControls {
     this.root.classList.toggle('show', show);
     // pause is edge-triggered by Input; release it after one frame
     if (this.input.touch.pause) this.input.touch.pause = false;
-    if (!show) { const T = this.input.touch; T.hop = T.boost = T.brake = T.handbrake = false; T.steer = 0; this.held.left = this.held.right = false; }
+    if (!show) { const T = this.input.touch; T.hop = T.boost = T.brake = T.handbrake = T.missile = T.hack = T.slow = false; T.steer = 0; this.held.left = this.held.right = false; }
   }
 }

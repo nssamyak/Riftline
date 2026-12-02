@@ -14,6 +14,9 @@ const BINDS = {
   respawn: ['KeyR'],
   music: ['KeyM'],
   hud: ['KeyH'],
+  missile: ['KeyF'],
+  hack: ['KeyX'],
+  slow: ['KeyT'],
   confirm: ['Enter', 'NumpadEnter'],
   up: ['ArrowUp', 'KeyW'],
   down: ['ArrowDown', 'KeyS'],
@@ -39,7 +42,7 @@ export class Input {
     this.gpIndex = -1;
     this.anyKeyHandlers = [];
     // on-screen touch controls feed this state (see ui/touch.js)
-    this.touch = { active: false, steer: 0, brake: false, hop: false, boost: false, handbrake: false, pause: false };
+    this.touch = { active: false, steer: 0, brake: false, hop: false, boost: false, handbrake: false, pause: false, missile: false, hack: false, slow: false };
 
     window.addEventListener('keydown', (e) => {
       if (GAME_KEYS.has(e.code)) e.preventDefault();
@@ -150,6 +153,10 @@ export class Input {
       respawn: this.key('respawn') || pressed(8),
       music: this.key('music'),
       hud: this.key('hud'),
+      // the Kestrel's systems: the d-pad on a pad (it only steers menus otherwise)
+      missile: this.key('missile') || pressed(12) || this.touch.missile,
+      hack: this.key('hack') || pressed(15) || pressed(14) || this.touch.hack,
+      slow: this.key('slow') || pressed(13) || pressed(10) || this.touch.slow,
       confirm: this.key('confirm') || this.down.has('Space') || pressed(0),
       up: this.key('up') || pressed(12) || ax1 < -0.6,
       down: this.key('down') || pressed(13) || ax1 > 0.6,

@@ -266,6 +266,38 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 #toast { position: absolute; top: 90px; left: 50%; transform: translateX(-50%); font-family: var(--display); font-size: 12px; letter-spacing: 0.3em; padding: 8px 16px; background: rgba(0,0,0,0.6); border: 1px solid var(--line); opacity: 0; transition: opacity 0.3s ease; z-index: 30; }
 #toast.on { opacity: 1; }
 
+/* ---------- the Kestrel's systems: bottom centre */
+#kit { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 10px; z-index: 1; pointer-events: none; }
+.k-slot { --c: var(--accent); --c-rgb: var(--accent-rgb); display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 9px; row-gap: 5px; align-items: center; padding: 8px 12px 9px; min-width: 128px; background: rgba(4, 10, 16, 0.55); border: 1px solid rgba(255, 255, 255, 0.14); transition: border-color 0.2s ease, background 0.2s ease, opacity 0.2s ease; }
+.k-slot .k-key { grid-row: span 2; font-family: var(--display); font-size: 13px; font-weight: 700; color: #fff; border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 4px; min-width: 24px; padding: 3px 6px; text-align: center; }
+.k-slot .k-name { font-family: var(--display); font-size: 10px; letter-spacing: 0.22em; color: var(--muted); }
+#kMis { --c: #ffb45a; --c-rgb: 255, 180, 90; }
+#kTime { --c: #9ad8ff; --c-rgb: 154, 216, 255; }
+.k-pips { display: flex; gap: 4px; }
+.k-pips i { width: 9px; height: 9px; border: 1px solid rgba(var(--c-rgb), 0.6); transform: skewX(-18deg); }
+.k-pips i.on { background: var(--c); box-shadow: 0 0 6px rgba(var(--c-rgb), 0.8); }
+.k-meter { display: block; height: 6px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.k-meter i { display: block; height: 100%; width: 100%; background: var(--c); box-shadow: 0 0 8px rgba(var(--c-rgb), 0.8); }
+.k-ring { display: block; height: 6px; background: rgba(255, 255, 255, 0.12); position: relative; }
+.k-ring::after { content: ''; position: absolute; inset: 0; width: calc(var(--p, 0) * 100%); background: var(--c); box-shadow: 0 0 8px rgba(var(--c-rgb), 0.9); }
+.k-slot.ready { border-color: var(--c); background: rgba(var(--c-rgb), 0.16); animation: kpulse 0.9s ease-in-out infinite; }
+.k-slot.ready .k-name, .k-slot.active .k-name { color: #fff; }
+.k-slot.active { border-color: var(--c); background: rgba(var(--c-rgb), 0.3); }
+.k-slot.empty { opacity: 0.5; }
+@keyframes kpulse { 50% { box-shadow: 0 0 16px rgba(var(--c-rgb), 0.55); } }
+#kitPrompt { position: absolute; left: 50%; bottom: 88px; transform: translateX(-50%); font-family: var(--display); font-size: 13px; letter-spacing: 0.16em; color: #fff; background: rgba(4, 10, 16, 0.6); border: 1px solid rgba(255, 255, 255, 0.18); padding: 7px 14px; white-space: nowrap; opacity: 0; transition: opacity 0.2s ease; pointer-events: none; }
+#kitPrompt.on { opacity: 1; }
+#kitPrompt b { color: var(--gold); font-weight: 700; padding: 0 2px; }
+body.reduce-motion .k-slot.ready { animation: none; }
+body.touch-ui #kit { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
+body.touch-ui #kitPrompt { bottom: calc(184px + env(safe-area-inset-bottom, 0px)); }
+body.touch-ui .k-key { display: none; }
+.t-kit { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(196px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 10px; }
+@media (max-width: 760px) {
+  #kit { gap: 6px; } .k-slot { min-width: 0; padding: 6px 8px; } .k-slot .k-name { font-size: 8.5px; letter-spacing: 0.12em; }
+  #kitPrompt { font-size: 11px; letter-spacing: 0.08em; white-space: normal; text-align: center; width: max-content; max-width: 92vw; }
+}
+
 /* ---------- touch controls */
 #touch { position: absolute; inset: 0; pointer-events: none; z-index: 8; opacity: 0; transition: opacity 0.3s ease; }
 #touch.show { opacity: 1; }

@@ -89,6 +89,11 @@ export class Track {
       const gapLen = gl ? r.range(gl[0], gl[1]) + d * 4 : r.range(26, 46) + d * 22;
       return { type: 'gap', approach: 36, rampLen: 14, gapLen, landing: 36, len: 36 + 14 + gapLen + 36, t: 0, placed: false };
     }
+    // a drawbridge over a gorge: a straight approach, the gap, a straight landing
+    if (realm.bridge && r.chance(realm.bridge * (0.6 + d * 0.6)) && ci > 6 && this._distToRealmEnd(ci) > 420) {
+      const gapLen = r.range(20, 28);
+      return { type: 'bridge', approach: 80, gapLen, landing: 40, len: 80 + gapLen + 40, t: 0, placed: false };
+    }
     const lim = style.yawLimit;
     if (style.hairpinP && r.chance(style.hairpinP * (0.7 + d * 0.5))) {
       const dir = g.yaw > 0.15 ? -1 : g.yaw < -0.15 ? 1 : r.sign();
@@ -139,7 +144,7 @@ export class Track {
       g.seg = this._newSegment(style, calm, ci, d);
     }
     const seg = g.seg;
-    if (calm && seg.type !== 'straight' && seg.type !== 'gap') g.seg = { type: 'straight', len: 16, t: 0 };
+    if (calm && seg.type !== 'straight' && seg.type !== 'gap' && seg.type !== 'bridge') g.seg = { type: 'straight', len: 16, t: 0 };
 
     let kResp = 0.07;
     let pitchTarget = g.pT;
@@ -180,6 +185,21 @@ export class Track {
         // a boost ring mid-gap on the jump arc
         const ring = { type: 'ring', s: (gs0 + gs1) * 0.5 - 4, d: 0, h: 4.5 };
         this._addFeature(ring, ring.s - 2, ring.s + 2);
+        sg.gs0 = gs0; sg.gs1 = gs1;
+      }
+      const sNow = gi * DS;
+      if (sNow > sg.gs0 && sNow < sg.gs1) gapFlag = true;
+    }
+    if (g.seg.type === 'bridge') {
+      const sg = g.seg;
+      pitchTarget = 0.0; pResp = 0.12;
+      if (!sg.placed) {
+        sg.placed = true;
+        const gs0 = gi * DS + sg.approach, gs1 = gs0 + sg.gapLen;
+        // `down` (0 raised .. 1 lowered) is shared with the Drawbridge entity; the road over the gap
+        // exists only once it is 1
+        const br = { type: 'bridge', s0: gs0, s1: gs1, down: 0 };
+        this._addFeature(br, gs0 - 12, gs1 + 4);
         sg.gs0 = gs0; sg.gs1 = gs1;
       }
       const sNow = gi * DS;
@@ -252,6 +272,7 @@ export class Track {
     if (this._calmZone(ci, 0) && this._calmZone(ci, CHUNK_LEN - 2)) return;
     if (this.setPieceAt(ci)) return;
     const list = this.features.get(ci) || [];
+    if (list.some((f) => f.type === 'bridge')) return; // nothing else is laid around a drawbridge
     const hasGap = list.some((f) => f.type === 'gap' || f.type === 'ramp');
     const straightAt = (s, len) => {
       for (let x = s; x <= s + len; x += DS * 2) if (Math.abs(this.kAt(x)) > 0.006) return false;
@@ -509,9 +530,14 @@ export class Track {
       if (e > 0) { out.grip = lerp(1, se.grip, e); out.sand = e > 0.5; }
     }
     const list = this.featuresNear(s);
+    let onBridge = false;
     for (let n = 0; n < list.length; n++) {
       const f = list[n];
       switch (f.type) {
+        case 'bridge':
+          // a lowered drawbridge carries the road over its gap (flat: no broken slabs on the deck)
+          if (s >= f.s0 - 0.6 && s <= f.s1 + 0.6) { onBridge = true; if (f.down >= 1 && Math.abs(d) < w / 2 + 0.3) out.exists = true; }
+          break;
         case 'ramp':
           if (s >= f.s0 && s <= f.s0 + f.len && (f.full || Math.abs(d - f.d) < f.w / 2)) {
             const x = (s - f.s0) / f.len;
@@ -536,7 +562,7 @@ export class Track {
       }
     }
     if (realm.lakes && this.lakeAt(s) > 0.5) { out.grip = Math.min(out.grip, 0.62); out.ice = true; }
-    const a = this.roughAt(s);
+    const a = onBridge ? 0 : this.roughAt(s);
     if (a > 0) out.ramp += this.roughHeight(s, d, a);
     return out;
   }

@@ -112,6 +112,9 @@ The story visits the realms in this order; the car reconfigures itself in each.
 | Camera (cockpit / hood / chase) | C | Y |
 | Look around | Left mouse drag | Right stick |
 | Recover if stuck | R | Back |
+| Fire a missile | F | D-pad up |
+| Hack (hold) | X | D-pad right |
+| Slow time (press again to stop) | T | D-pad down |
 | Music on/off, hide HUD | M, H | |
 | Pause | Esc / P | Start |
 
@@ -132,6 +135,34 @@ Either way, release after a long drift for a blue, orange or purple mini-turbo.
 The boost meter is the vertical gauge on the right edge of the screen; it turns gold during Overdrive
 and flashes when nearly empty. Its twin on the left edge is the hull: green, amber below 60, red and
 flashing below 30. A red sliver shows what the last hit took, and rising stripes mean it is repairing.
+
+## Gates, bridges and fans
+
+From the forest on, the road starts closing itself, and the Kestrel has three systems for it. They sit
+at the bottom centre of the HUD, and a prompt above them names the next obstacle, how far it is, and the
+key that deals with it. The first of each kind also gets a one-time hint.
+
+| Obstacle | Where | What it takes |
+|---|---|---|
+| **Sealed gate**: a security gate across the whole road, with a lock on the seam | forest, lava, desert, ice, the Institute | Hold **X** to hack the lock (about a second) and the leaves slide open, or fire a missile at it |
+| **Barricade**: concrete and steel, nothing to hack | forest, lava, desert, ice, the Institute | A missile. A missile pod always lies about 150 m before one. With no missiles left you can ram it: it gives, and so does the hull |
+| **Drawbridge**: a bascule bridge over a gorge, standing open | Ghats, forest, lava, desert, ice | Hold **X** to hack its controls, then wait the 2.4 s it takes to come down. Arrive while it is up and the raised leaf stops you dead; there is no road over the gorge until it is fully down |
+| **Giant fan**: three blades sweeping the whole road (in the Institute) or the whole flight tunnel (the Abyss, orbit) | the Institute, the Abyss, orbit | At normal speed the gaps go by too fast for any car. Press **T** to slow time, watch the blades, and drive through a gap |
+
+The systems:
+
+- **Missiles (F)**: a homing missile. It goes for the next sealed gate or barricade within about
+  330 m; with none, for whatever is in your lane; with nothing at all, it follows the road and goes off
+  on the first solid thing. You start with 3 (up to 6). Missile pods (orange, two missiles each) lie on
+  the road in the realms with blockers, more often when you are low, and every portal adds one.
+- **Hack (hold X)**: a beam from the nose to the nearest lock or bridge control within 240 m. Hold it
+  until the bar fills; let go and the progress drains away.
+- **Slow time (T)**: the world (hazards, fans, falling things, traffic) runs at a quarter speed; the car
+  does not. It drains the meter in about four seconds and refills it on its own a second after you let
+  go. A Chrono power-up fills it at once. Press T again to stop early.
+
+A gate or barricade you drive into is a wall: the car is thrown back and the hull takes a speed-scaled
+hit. Gates and barricades can also be cleared by a Shockwave power-up; bridges and fans cannot.
 
 ## Handling and grip
 
@@ -232,6 +263,8 @@ src/vehicle/car.js       raycast-suspension rigid-body car, tyre model, drift, a
 src/vehicle/carModel.js  car body, FPV cockpit, live dashboard, rear-view mirror, morph attachments
 src/entities/            shards, power-ups, and every hazard and creature
 src/entities/storyitems.js  the last act: archive holograms, Engine bore, cradle, launch rail, realm windows, recorders, wreck
+src/entities/blockers.js    sealed gates, barricades, drawbridges, giant fans, missile pods
+src/vehicle/kit.js          the Kestrel's systems: missiles, the hack beam, slowed time, the HUD prompt
 src/fx/                  particles, camera-wrapped weather, post-processing lens effects
 src/fx/ending.js         the ending film: its own scene and camera, shot by shot, through the same post chain
 src/audio/               synthesized engine/SFX/ambience, the generative adaptive soundtrack, voice playback
